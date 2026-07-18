@@ -1,0 +1,104 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Stores user goals, dietary restrictions, and onboarding status.",
+      "type": "object",
+      "properties": {
+        "goal": {
+          "type": "string",
+          "enum": ["fat-loss", "muscle-gain", "endurance", "maintain", "rehab"]
+        },
+        "conditions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "onboardingComplete": { "type": "boolean" },
+        "email": { "type": "string", "format": "email" },
+        "mealLogs": {
+          "type": "array",
+          "items": { "type": "object", "$ref": "MealLog" }
+        },
+        "workouts": {
+          "type": "array",
+          "items": { "type": "object", "$ref": "Workout" }
+        },
+        "performance": {
+          "type": "object",
+          "properties": {
+            "steps": { "type": "number" },
+            "caloriesBurned": { "type": "number" },
+            "streak": { "type": "number" }
+          },
+          "required": ["steps", "caloriesBurned", "streak"]
+        },
+        "dailyGoals": {
+          "type": "object",
+          "properties": {
+            "protein": { "type": "number" },
+            "carbs": { "type": "number" },
+            "fats": { "type": "number" },
+            "kcal": { "type": "number" }
+          },
+          "required": ["protein", "carbs", "fats", "kcal"]
+        },
+        "age": { "type": "number" },
+        "weight": { "type": "number" },
+        "height": { "type": "number" },
+        "activityLevel": { "type": "string", "enum": ["SEDENTARY", "MODERATE", "ATHLETIC", "ELITE"] }
+      },
+      "required": ["goal", "conditions", "onboardingComplete", "age", "weight", "height", "activityLevel"]
+    },
+    "MealLog": {
+      "title": "Logged Meal",
+      "description": "A specific food entry logged by the user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "kcal": { "type": "number" },
+        "protein": { "type": "number" },
+        "carbs": { "type": "number" },
+        "fats": { "type": "number" },
+        "micros": {
+          "type": "object",
+          "properties": {
+            "vitamins": { "type": "array", "items": { "type": "string" } },
+            "minerals": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "type": { "type": "string", "enum": ["BREAKFAST", "LUNCH", "DINNER", "SNACK"] }
+      },
+      "required": ["id", "name", "kcal", "timestamp", "type"]
+    },
+    "Workout": {
+      "title": "Workout Session",
+      "description": "A physical training session.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "duration": { "type": "number" },
+        "intensity": { "type": "string", "enum": ["LOW", "MODERATE", "HIGH", "ELITE"] },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "type": { "type": "string" }
+      },
+      "required": ["id", "name", "duration", "intensity", "timestamp", "type"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profile data."
+    },
+    "/users/{userId}/meals/{mealId}": {
+      "schema": "Meal",
+      "description": "Individual meals logged by the user."
+    },
+    "/users/{userId}/workouts/{workoutId}": {
+      "schema": "Workout",
+      "description": "Individual workout sessions logged by the user."
+    }
+  }
+}

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FittGenZ</title>
+    <script>
+      /**
+       * Shim for fetch to prevent 'Cannot set property fetch' errors.
+       * Some environments (like sandboxed iframes) define window.fetch as a read-only getter.
+       * Many libraries (like firebase, undici-based ones) try to assign to window.fetch,
+       * which throws if no setter is defined.
+       */
+      (function() {
+        function patch(target) {
+          if (!target || !target.fetch) return;
+          try {
+            var desc = Object.getOwnPropertyDescriptor(target, 'fetch');
+            if (desc && desc.configurable && (!desc.writable || !desc.set)) {
+              var originalFetch = target.fetch;
+              Object.defineProperty(target, 'fetch', {
+                get: function() { return originalFetch; },
+                set: function(v) { console.warn('Fetch override blocked:', v); },
+                configurable: true,
+                enumerable: true
+              });
+            }
+          } catch (e) {
+            // Silently ignore failures to redefine
+          }
+        }
+        patch(window);
+        if (typeof globalThis !== 'undefined') patch(globalThis);
+        if (typeof self !== 'undefined') patch(self);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

@@ -1,0 +1,10 @@
+{
+  "name": "FittGenZ",
+  "description": "A high-octane fitness and nutrition app for Gen Z, featuring AI-driven coaching, food scanning, and kinetic brutalist design.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

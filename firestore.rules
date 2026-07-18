@@ -1,0 +1,118 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Pillar 2: Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['goal', 'conditions', 'onboardingComplete', 'age', 'weight', 'height', 'activityLevel', 'dailyGoals']) &&
+             data.keys().size() <= 15 && // goal, conditions, onboardingComplete, email, dailyGoals, mealLogs, workouts, performance, age, weight, height, activityLevel, name, bio, photoURL
+             data.goal in ['fat-loss', 'muscle-gain', 'endurance', 'maintain', 'rehab'] &&
+             data.conditions is list &&
+             data.onboardingComplete is bool &&
+             data.age is number && data.weight is number && data.height is number &&
+             data.activityLevel in ['SEDENTARY', 'MODERATE', 'ATHLETIC', 'ELITE'] &&
+             data.dailyGoals is map &&
+             data.dailyGoals.keys().hasAll(['protein', 'carbs', 'fats', 'kcal']) &&
+             data.dailyGoals.protein is number && data.dailyGoals.protein >= 0 &&
+             data.dailyGoals.carbs is number && data.dailyGoals.carbs >= 0 &&
+             data.dailyGoals.fats is number && data.dailyGoals.fats >= 0 &&
+             data.dailyGoals.kcal is number && data.dailyGoals.kcal >= 0 &&
+             (!data.keys().hasAny(['email']) || (data.email is string && data.email.size() <= 200)) &&
+             (!data.keys().hasAny(['name']) || (data.name is string && data.name.size() <= 100)) &&
+             (!data.keys().hasAny(['bio']) || (data.bio is string && data.bio.size() <= 500)) &&
+             (!data.keys().hasAny(['photoURL']) || (data.photoURL is string && data.photoURL.size() <= 1000000)) &&
+             (!data.keys().hasAny(['mealLogs']) || (data.mealLogs is list && data.mealLogs.size() <= 1000)) &&
+             (!data.keys().hasAny(['workouts']) || (data.workouts is list && data.workouts.size() <= 1000)) &&
+             (!data.keys().hasAny(['performance']) || (
+               data.performance is map &&
+               data.performance.keys().hasAll(['steps', 'caloriesBurned', 'streak']) &&
+               data.performance.steps is number &&
+               data.performance.caloriesBurned is number &&
+               data.performance.streak is number
+             ));
+    }
+
+    function isValidWorkout(data) {
+      return data.keys().hasAll(['id', 'name', 'duration', 'intensity', 'timestamp', 'type']) &&
+             data.keys().size() == 6 &&
+             data.id is string && isValidId(data.id) &&
+             data.name is string && data.name.size() <= 200 &&
+             data.duration is number && data.duration > 0 &&
+             data.intensity in ['LOW', 'MODERATE', 'HIGH', 'ELITE'] &&
+             data.timestamp is string &&
+             data.type is string && data.type.size() <= 100;
+    }
+
+    function isValidMeal(data) {
+      return data.keys().hasAll(['name', 'time', 'type', 'calories', 'protein', 'carbs', 'fats', 'createdAt']) &&
+             data.keys().size() <= 9 && // plus optional image
+             data.name is string && data.name.size() <= 200 &&
+             data.time is string && data.time.size() <= 50 &&
+             data.type in ['breakfast', 'lunch', 'dinner', 'snack'] &&
+             data.calories is number && data.calories >= 0 &&
+             data.protein is number && data.protein >= 0 &&
+             data.carbs is number && data.carbs >= 0 &&
+             data.fats is number && data.fats >= 0 &&
+             data.createdAt == request.time && // Temporal Integrity
+             (!data.keys().hasAny(['image']) || (data.image is string && data.image.size() <= 1000));
+    }
+
+    match /users/{userId} {
+      // Pillar 3: Path Variable Hardening
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming());
+      
+      allow update: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming()) && (
+        // Action: Update Profile
+        incoming().diff(existing()).affectedKeys().hasOnly(['goal', 'conditions', 'dailyGoals', 'mealLogs', 'workouts', 'performance', 'age', 'weight', 'height', 'activityLevel'])
+      );
+
+      match /meals/{mealId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(mealId);
+        allow list: if isOwner(userId) && isValidId(userId); // Secure list queries
+        
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(mealId) && isValidMeal(incoming());
+        
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(mealId) && isValidMeal(incoming()) && (
+          // Action: Edit Meal
+          incoming().diff(existing()).affectedKeys().hasAll(['updatedAt']) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'time', 'type', 'calories', 'protein', 'carbs', 'fats', 'image', 'updatedAt']) &&
+          incoming().updatedAt == request.time
+        );
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(mealId);
+      }
+
+      match /workouts/{workoutId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(workoutId) && isValidWorkout(incoming());
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(workoutId);
+      }
+    }
+  }
+}
