@@ -36,15 +36,7 @@ async function startServer() {
       throw new Error("GEMINI_API_RESTRICTED");
     }
 
-    const models = [
-      "gemini-1.5-flash-latest",
-      "gemini-1.5-flash",
-      "gemini-2.0-flash-exp",
-      "gemini-1.5-flash-8b",
-      "gemini-3.1-flash-lite",
-      "gemini-3-flash-preview",
-      "gemini-1.5-pro-latest"
-    ];
+    const models = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash"];
     let lastError;
 
     for (const model of models) {
@@ -1599,7 +1591,7 @@ Return ONLY a valid raw JSON object with EXACTLY this structure:
       throw new Error("GEMINI_API_RESTRICTED");
     }
 
-    const models = ["gemini-2.0-flash-exp", "gemini-3.1-flash-image-preview", "gemini-2.5-flash-image"];
+    const models = ["gemini-3.1-flash-image-preview", "gemini-2.5-flash-image"];
     let lastError;
 
     for (const model of models) {
@@ -1728,6 +1720,8 @@ Return ONLY a valid raw JSON object with EXACTLY this structure:
       }
     }
   });
+
+  app.get('/.well-known/assetlinks.json', (req, res) => res.json([{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.FittGenZ.app","sha256_cert_fingerprints":["D4:0C:20:69:BF:9B:5C:8A:60:83:BE:98:A4:BA:14:91:A6:DA:2D:66:4C:B5:3A:4B:38:4A:D2:1A:A0:AA:94:65"]}}]));
 
   // Vite preview / product handling
   if (process.env.NODE_ENV !== "production") {

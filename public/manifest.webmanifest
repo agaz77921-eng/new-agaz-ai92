@@ -1,0 +1,25 @@
+{
+  "name": "FittGenZ",
+  "short_name": "FittGenZ",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0A0C10",
+  "theme_color": "#0A0C10",
+  "icons": [
+    {
+      "src": "https://lh3.googleusercontent.com/Vx6jEXJO6hD5ZSU3lX_V_ALGt_s0dloVxD9ihusKGYeyP5h64QMPU5sdMvEtvYbeQFqdbKmkFJa3GmV90Rf4=s192",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "https://lh3.googleusercontent.com/Vx6jEXJO6hD5ZSU3lX_V_ALGt_s0dloVxD9ihusKGYeyP5h64QMPU5sdMvEtvYbeQFqdbKmkFJa3GmV90Rf4=s512",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
