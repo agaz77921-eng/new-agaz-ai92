@@ -9,6 +9,8 @@ import { ResponsiveImage } from "@/src/components/ResponsiveImage";
 import { motion, AnimatePresence } from "motion/react";
 import { cn } from "@/src/lib/utils";
 import { AppScaffold } from "@/src/components/AppScaffold";
+import { triggerBioSyncToast } from "@/src/components/BioSyncToast";
+import { ThemeToggle } from "@/src/components/ThemeToggle";
 
 import { ALL_RECIPES } from "@/src/constants/recipes";
 
@@ -106,6 +108,11 @@ export const Profile = ({ profile, onUpdateProfile, onOpenSubscription }: Profil
   const [localKcalTarget, setLocalKcalTarget] = React.useState(profile.dailyGoals?.kcal?.toString() || "2140");
 
   const handleSaveMetrics = () => {
+    const pTarget = parseInt(localProteinTarget) || profile.dailyGoals.protein;
+    const cTarget = parseInt(localCarbsTarget) || profile.dailyGoals.carbs;
+    const fTarget = parseInt(localFatsTarget) || profile.dailyGoals.fats;
+    const kTarget = parseInt(localKcalTarget) || profile.dailyGoals.kcal;
+
     onUpdateProfile({
       ...profile,
       age: parseInt(localAge) || 0,
@@ -115,11 +122,19 @@ export const Profile = ({ profile, onUpdateProfile, onOpenSubscription }: Profil
       healthIssues: localHealthIssues,
       conditions: localConditions,
       dailyGoals: {
-        protein: parseInt(localProteinTarget) || profile.dailyGoals.protein,
-        carbs: parseInt(localCarbsTarget) || profile.dailyGoals.carbs,
-        fats: parseInt(localFatsTarget) || profile.dailyGoals.fats,
-        kcal: parseInt(localKcalTarget) || profile.dailyGoals.kcal
+        protein: pTarget,
+        carbs: cTarget,
+        fats: fTarget,
+        kcal: kTarget
       }
+    });
+
+    triggerBioSyncToast({
+      title: "PROFILE & GOALS SYNCHRONIZED",
+      message: `Daily goal: ${kTarget} kcal (${pTarget}g P | ${cTarget}g C | ${fTarget}g F)`,
+      type: "goal",
+      haptic: "goal",
+      details: "Biometric targets & user profile updated"
     });
   };
 
@@ -179,16 +194,16 @@ export const Profile = ({ profile, onUpdateProfile, onOpenSubscription }: Profil
               />
             </div>
             <div className="absolute inset-0 bg-primary/20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-sm">
-              <Camera size={ICONS.standard} className="text-white" />
+              <Camera size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6 text-white" />
             </div>
           </motion.div>
           <motion.div 
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
             transition={{ type: "spring", delay: 0.5 }}
-            className="absolute -bottom-2 -right-2 bg-primary text-black p-2 rounded-lg shadow-xl border-2 border-background z-20 group-hover:rotate-12 transition-transform"
+            className="absolute -bottom-2 -right-2 bg-primary text-black p-1.5 md:p-2 rounded-lg shadow-xl border-2 border-background z-20 group-hover:rotate-12 transition-transform"
           >
-            <Settings size={ICONS.tiny} />
+            <Settings size={ICONS.tiny} className="w-3 h-3 md:w-4 md:h-4" />
           </motion.div>
           <input 
             type="file" 
@@ -570,6 +585,19 @@ export const Profile = ({ profile, onUpdateProfile, onOpenSubscription }: Profil
             );
           })}
         </div>
+      </motion.section>
+
+      {/* Visual Color Theme Matrix Protocol */}
+      <motion.section 
+        initial={{ opacity: 0, y: 20 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true }}
+        transition={{ duration: 0.8 }}
+        className="space-y-4"
+      >
+        <Card className="p-6 md:p-8 bg-surface/70 backdrop-blur-xl border border-white/5 shadow-2xl rounded-3xl">
+          <ThemeToggle variant="full" />
+        </Card>
       </motion.section>
 
       <motion.section 

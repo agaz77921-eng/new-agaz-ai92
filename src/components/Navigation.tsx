@@ -19,6 +19,7 @@ import { IMAGES } from "@/src/constants";
 import { auth, signOut } from "../lib/firebase";
 import { ResponsiveImage } from "@/src/components/ResponsiveImage";
 import { Logo } from "@/src/components/Logo";
+import { ThemeToggle } from "@/src/components/ThemeToggle";
 
 import { ICONS } from "../constants";
 
@@ -35,19 +36,27 @@ export const TopAppBar = ({ profile }: TopAppBarProps) => {
   const user = auth.currentUser;
 
   return (
-    <header className="fixed top-0 w-full z-50 bg-background/80 backdrop-blur-xl border-b border-white/5 flex justify-between items-center px-4 h-14">
+    <header className="fixed top-0 w-full z-50 bg-background/80 backdrop-blur-xl border-b border-white/5 flex justify-between items-center px-3 md:px-4 h-12 md:h-14">
       <Logo size="sm" />
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-2 md:gap-3">
+        <ThemeToggle variant="compact" />
         <button 
           onClick={() => window.dispatchEvent(new CustomEvent('change-view', { detail: 'scanner' }))}
-          className="text-slate-300 hover:text-primary transition-all p-2 rounded-xl hover:bg-white/5"
+          className="text-slate-300 hover:text-primary transition-all p-1.5 md:p-2 rounded-xl hover:bg-white/5"
+          aria-label="Open Scanner"
         >
-          <Camera size={ICONS.small} />
+          <Camera className="w-4 h-4 md:w-5 md:h-5" />
         </button>
-        <button className="text-slate-300 hover:text-primary transition-all p-2 rounded-xl hover:bg-white/5">
-          <Bell size={ICONS.small} />
+        <button 
+          className="text-slate-300 hover:text-primary transition-all p-1.5 md:p-2 rounded-xl hover:bg-white/5"
+          aria-label="Notifications"
+        >
+          <Bell className="w-4 h-4 md:w-5 md:h-5" />
         </button>
-        <div className="w-8 h-8 rounded-xl bg-surface-high border border-white/5 overflow-hidden shadow-xl">
+        <div 
+          onClick={() => window.dispatchEvent(new CustomEvent('change-view', { detail: 'profile' }))}
+          className="w-7 h-7 md:w-8 md:h-8 rounded-xl bg-surface-high border border-white/5 overflow-hidden shadow-xl cursor-pointer hover:border-primary/50 transition-colors"
+        >
           <ResponsiveImage 
             src={profile?.photoURL || user?.photoURL || IMAGES.profile.user} 
             alt={user?.displayName || "User"} 
@@ -74,7 +83,7 @@ export const BottomNavBar = ({ currentView, setView, profile }: NavProps & { pro
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 w-full h-16 pb-safe grid grid-cols-6 bg-surface/95 backdrop-blur-2xl border-t border-white/5 z-50 px-1">
+    <nav className="fixed bottom-0 left-0 w-full h-14 md:h-16 pb-safe grid grid-cols-6 bg-surface/95 backdrop-blur-2xl border-t border-white/5 z-50 px-1">
       {navItems.map((item) => {
         const Icon = item.icon;
         const isActive = currentView === item.id;
@@ -90,18 +99,18 @@ export const BottomNavBar = ({ currentView, setView, profile }: NavProps & { pro
               setView(item.id);
             }}
             className={cn(
-              "flex flex-col items-center justify-center transition-all duration-300 relative rounded-xl mx-0.5 group",
+              "flex flex-col items-center justify-center transition-all duration-300 relative rounded-xl mx-0.5 group py-1",
               isActive ? "text-primary bg-primary/10" : "text-slate-200 hover:text-white hover:bg-white/10"
             )}
           >
             {item.restricted && (
               <div className="absolute top-1 right-1">
-                <Bolt size={ICONS.tiny} className="text-amber-500 animate-pulse" />
+                <Bolt className="w-2.5 h-2.5 md:w-3.5 md:h-3.5 text-amber-500 animate-pulse" />
               </div>
             )}
-            <Icon size={ICONS.tiny} className={cn("mb-1 transition-all duration-500", isActive && "scale-110 rotate-3 text-primary")} />
+            <Icon className={cn("w-3.5 h-3.5 md:w-4 md:h-4 mb-0.5 md:mb-1 transition-all duration-500", isActive && "scale-110 rotate-3 text-primary")} />
             <span className={cn(
-               "font-black text-[7px] tracking-[0.1em] transition-all uppercase italic",
+               "font-black text-[6.5px] md:text-[7px] tracking-[0.08em] md:tracking-[0.1em] transition-all uppercase italic leading-none",
                isActive ? "opacity-100" : "opacity-90"
             )}>
               {item.restricted ? "pro" : item.label}

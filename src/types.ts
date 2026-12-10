@@ -1,4 +1,5 @@
 export type Goal = "fat-loss" | "muscle-gain" | "endurance" | "maintain" | "rehab";
+export type ColorTheme = "tactical" | "kinetic";
 
 export interface DailyLog {
   date: string;
@@ -91,7 +92,7 @@ export interface MealLog {
   type: "BREAKFAST" | "LUNCH" | "DINNER" | "SNACK";
 }
 
-export type View = "dashboard" | "nutrition" | "scanner" | "recipes" | "profile" | "exercises" | "progress" | "reports" | "subscription" | "bio-intelligence" | "ai-coach";
+export type View = "dashboard" | "nutrition" | "scanner" | "recipes" | "profile" | "exercises" | "progress" | "reports" | "subscription" | "bio-intelligence" | "ai-coach" | "macro-analytics";
 
 export interface Recipe {
   id: string;

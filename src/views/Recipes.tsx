@@ -1,7 +1,7 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { Card } from "@/src/components/Card";
 import { Button } from "@/src/components/Button";
-import { Clock, Utensils, Filter, ChevronRight, Zap, X, ArrowLeft, Flame, Scale, TrendingUp, CheckCircle, Timer, Bookmark } from "lucide-react";
+import { Clock, Utensils, Filter, ChevronRight, Zap, X, ArrowLeft, Flame, Scale, TrendingUp, CheckCircle, Timer, Bookmark, Target, ShieldCheck, Check, ArrowRight, Sparkles } from "lucide-react";
 import { cn } from "@/src/lib/utils";
 import { IMAGES } from "@/src/constants";
 import { Recipe, UserProfile, MealLog } from "@/src/types";
@@ -9,13 +9,13 @@ import { motion, AnimatePresence } from "motion/react";
 import { ALL_RECIPES } from "@/src/constants/recipes";
 import { AppScaffold } from "../components/AppScaffold";
 import { ICONS } from "../constants";
+import { MacroGoalFilterCard } from "../components/MacroGoalFilterCard";
+import { ResponsiveImage } from "@/src/components/ResponsiveImage";
 
 interface RecipesProps {
   profile: UserProfile;
   onUpdateProfile: (p: UserProfile) => void;
 }
-
-import { ResponsiveImage } from "@/src/components/ResponsiveImage";
 
 export const Recipes = ({ profile, onUpdateProfile }: RecipesProps) => {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -24,6 +24,43 @@ export const Recipes = ({ profile, onUpdateProfile }: RecipesProps) => {
   const [selectedRecipe, setSelectedRecipe] = useState<Recipe | null>(null);
   const [lastDeployed, setLastDeployed] = useState<string | null>(null);
   const [showSavedOnly, setShowSavedOnly] = useState(false);
+
+  // Remaining Macro & Calorie Filter State
+  const [macroFilter, setMacroFilter] = useState<'all' | 'fits-kcal' | 'fits-protein' | 'fits-carbs' | 'fits-fats' | 'fits-all'>('all');
+  const [maxKcalOverride, setMaxKcalOverride] = useState<number | null>(null);
+
+  // Compute Today's Consumed and Target Goals
+  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+
+  const todayLogs = useMemo(() => {
+    return (profile.mealLogs || []).filter(log => log.timestamp && log.timestamp.startsWith(todayStr));
+  }, [profile.mealLogs, todayStr]);
+
+  const consumed = useMemo(() => {
+    return todayLogs.reduce((acc, log) => ({
+      kcal: acc.kcal + (log.kcal || 0),
+      protein: acc.protein + (log.protein || 0),
+      carbs: acc.carbs + (log.carbs || 0),
+      fats: acc.fats + (log.fats || 0),
+    }), { kcal: 0, protein: 0, carbs: 0, fats: 0 });
+  }, [todayLogs]);
+
+  const targetGoals = useMemo(() => {
+    const p = profile.dailyGoals?.protein || 150;
+    const c = profile.dailyGoals?.carbs || 200;
+    const f = profile.dailyGoals?.fats || 65;
+    const k = profile.dailyGoals?.kcal || (p * 4 + c * 4 + f * 9);
+    return { protein: p, carbs: c, fats: f, kcal: k };
+  }, [profile.dailyGoals]);
+
+  const remaining = useMemo(() => {
+    return {
+      kcal: Math.max(0, targetGoals.kcal - consumed.kcal),
+      protein: Math.max(0, targetGoals.protein - consumed.protein),
+      carbs: Math.max(0, targetGoals.carbs - consumed.carbs),
+      fats: Math.max(0, targetGoals.fats - consumed.fats),
+    };
+  }, [targetGoals, consumed]);
 
   const handleToggleSave = (e: React.MouseEvent, recipeId: string) => {
     e.stopPropagation();
@@ -80,7 +117,32 @@ export const Recipes = ({ profile, onUpdateProfile }: RecipesProps) => {
       recipe.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       recipe.tag.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesSaved = !showSavedOnly || isRecipeSaved(recipe.id);
-    return matchesTag && matchesTime && matchesSearch && matchesSaved;
+
+    // Remaining Macro & Calorie Budget Logic
+    const recipePro = parseInt(recipe.pro) || 0;
+    const recipeCarbs = parseInt(recipe.carbs) || 0;
+    const recipeFats = parseInt(recipe.fats) || 0;
+
+    const effectiveMaxKcal = maxKcalOverride !== null ? maxKcalOverride : remaining.kcal;
+
+    let matchesMacro = true;
+    if (macroFilter === 'fits-kcal') {
+      matchesMacro = recipe.kcal <= effectiveMaxKcal;
+    } else if (macroFilter === 'fits-protein') {
+      matchesMacro = recipePro <= remaining.protein;
+    } else if (macroFilter === 'fits-carbs') {
+      matchesMacro = recipeCarbs <= remaining.carbs;
+    } else if (macroFilter === 'fits-fats') {
+      matchesMacro = recipeFats <= remaining.fats;
+    } else if (macroFilter === 'fits-all') {
+      matchesMacro = 
+        recipe.kcal <= effectiveMaxKcal &&
+        recipePro <= remaining.protein &&
+        recipeCarbs <= remaining.carbs &&
+        recipeFats <= remaining.fats;
+    }
+
+    return matchesTag && matchesTime && matchesSearch && matchesSaved && matchesMacro;
   });
 
   if (selectedRecipe) {
@@ -218,6 +280,50 @@ export const Recipes = ({ profile, onUpdateProfile }: RecipesProps) => {
                   </div>
                 </div>
 
+                {/* Remaining Goal Impact Panel */}
+                <div className="p-5 rounded-2xl bg-slate-900 text-white border border-slate-800 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-emerald-400 flex items-center gap-1.5 uppercase tracking-wider">
+                      <Target size={14} /> Goal Impact Analysis
+                    </span>
+                    <span className="text-[10px] font-bold text-slate-400">After Meal</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="p-2.5 rounded-xl bg-white/5 border border-white/5">
+                      <span className="text-[10px] font-bold text-slate-400 block">Remaining Kcal</span>
+                      <div className="flex items-center justify-between mt-0.5">
+                        <span className="text-slate-400 line-through text-[11px]">{remaining.kcal}</span>
+                        <ArrowRight size={12} className="text-emerald-400" />
+                        <span className={cn("font-black", remaining.kcal - selectedRecipe.kcal >= 0 ? "text-emerald-400" : "text-amber-400")}>
+                          {Math.max(0, remaining.kcal - selectedRecipe.kcal)} kcal
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-white/5 border border-white/5">
+                      <span className="text-[10px] font-bold text-slate-400 block">Remaining Protein</span>
+                      <div className="flex items-center justify-between mt-0.5">
+                        <span className="text-slate-400 line-through text-[11px]">{remaining.protein}g</span>
+                        <ArrowRight size={12} className="text-cyan-400" />
+                        <span className="font-black text-cyan-300">
+                          {Math.max(0, remaining.protein - (parseInt(selectedRecipe.pro) || 0))}g
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {selectedRecipe.kcal <= remaining.kcal ? (
+                    <div className="text-[11px] text-emerald-300 font-bold flex items-center gap-1 bg-emerald-500/10 p-2 rounded-xl border border-emerald-500/20">
+                      <CheckCircle size={13} className="shrink-0" /> Fits perfectly into today's remaining calorie budget!
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-amber-300 font-bold flex items-center gap-1 bg-amber-500/10 p-2 rounded-xl border border-amber-500/20">
+                      <Flame size={13} className="shrink-0" /> Exceeds today's remaining calories by {selectedRecipe.kcal - remaining.kcal} kcal.
+                    </div>
+                  )}
+                </div>
+
                 <div className="pt-6">
                   <Button 
                     variant={lastDeployed === selectedRecipe.id ? "secondary" : "primary"} 
@@ -274,14 +380,14 @@ export const Recipes = ({ profile, onUpdateProfile }: RecipesProps) => {
         whileInView={{ opacity: 1, x: 0 }}
         viewport={{ once: true }}
         transition={{ duration: 0.8 }}
-        className="mb-12 text-left border-l-[12px] border-primary pl-10 py-4 relative z-10"
+        className="mb-8 text-left border-l-[12px] border-primary pl-10 py-4 relative z-10"
       >
         <h1 className="text-display-lg font-black text-secondary tracking-tighter leading-[0.85] mb-6 lowercase italic">
           culinary <span className="text-primary">fuel</span>
         </h1>
         <p className="text-body-md font-bold lowercase tracking-tight max-w-lg text-slate-300">chef-curated protocols calibrated for peak metabolic performance.</p>
         
-        <div className="flex bg-white/5 backdrop-blur-xl border border-white/10 p-1.5 w-full md:w-fit mt-12 rounded-[28px] shadow-2xl">
+        <div className="flex bg-white/5 backdrop-blur-xl border border-white/10 p-1.5 w-full md:w-fit mt-8 rounded-[28px] shadow-2xl">
           <button 
             onClick={() => setShowSavedOnly(false)}
             className={cn(
@@ -303,15 +409,28 @@ export const Recipes = ({ profile, onUpdateProfile }: RecipesProps) => {
         </div>
       </motion.header>
 
+      {/* Daily Remaining Goal & Macro Filter Card */}
+      <MacroGoalFilterCard 
+        consumed={consumed}
+        targetGoals={targetGoals}
+        remaining={remaining}
+        macroFilter={macroFilter}
+        setMacroFilter={setMacroFilter}
+        maxKcalOverride={maxKcalOverride}
+        setMaxKcalOverride={setMaxKcalOverride}
+        filteredCount={filteredRecipes.length}
+        totalCount={recipes.length}
+      />
+
       <motion.div 
         initial={{ opacity: 0, y: 20 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true }}
-        className="w-full mb-10 translate-y-0 group"
+        className="w-full mb-8 translate-y-0 group"
       >
         <div className="relative">
-          <div className="absolute inset-y-0 left-6 flex items-center pointer-events-none">
-            <Filter size={ICONS.standard} className={cn("transition-colors duration-500", searchQuery ? "text-primary animate-pulse" : "text-slate-200")} />
+          <div className="absolute inset-y-0 left-5 md:left-6 flex items-center pointer-events-none">
+            <Filter size={ICONS.standard} className={cn("w-5 h-5 md:w-6 md:h-6 transition-colors duration-500", searchQuery ? "text-primary animate-pulse" : "text-slate-200")} />
           </div>
           <input 
             type="text" 
@@ -359,63 +478,86 @@ export const Recipes = ({ profile, onUpdateProfile }: RecipesProps) => {
       </motion.div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-10">
-        {filteredRecipes.map((recipe, idx) => (
-          <motion.div
-            key={recipe.id}
-            initial={{ opacity: 0, y: 30 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.6, delay: (idx % 2) * 0.1 }}
-          >
-            <Card 
-              onClick={() => setSelectedRecipe(recipe)}
-              className={cn(
-                "group relative wellness-card hover:shadow-2xl transition-all duration-700 overflow-hidden cursor-pointer p-0 border-none rounded-[56px] hover:-translate-y-2 shadow-xl",
-                recipe.bg,
-                recipe.featured && filteredRecipes.length > 1 ? "md:col-span-2" : "md:col-span-1"
-              )}
+        {filteredRecipes.map((recipe, idx) => {
+          const fitsCalorieBudget = recipe.kcal <= remaining.kcal;
+          const kcalDiff = recipe.kcal - remaining.kcal;
+
+          return (
+            <motion.div
+              key={recipe.id}
+              initial={{ opacity: 0, y: 30 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true }}
+              transition={{ duration: 0.6, delay: (idx % 2) * 0.1 }}
             >
-              <div className={cn("relative overflow-hidden", recipe.featured && filteredRecipes.length > 1 ? "aspect-video md:aspect-[3/1]" : "aspect-[4/3]")}>
-                <ResponsiveImage 
-                  src={recipe.img} 
-                  className="w-full h-full object-cover transition-all duration-[2s] group-hover:scale-110 group-hover:rotate-1"
-                  alt={recipe.title}
-                  widths={[600, 1200]}
-                />
-                <div className="absolute top-10 left-10 right-10 flex justify-between items-start z-10">
-                  <span className="bg-white/95 backdrop-blur-md text-secondary px-6 py-2 rounded-full text-[11px] font-extrabold uppercase tracking-[0.2em] shadow-2xl">
-                    {recipe.tag}
-                  </span>
-                  <button
-                    onClick={(e) => handleToggleSave(e, recipe.id)}
-                    className={cn(
-                      "p-3 rounded-2xl backdrop-blur-md transition-all hover:scale-110",
-                      isRecipeSaved(recipe.id)
-                        ? "bg-primary text-black shadow-lg shadow-primary/20"
-                        : "bg-black/20 text-white border border-white/10"
+              <Card 
+                onClick={() => setSelectedRecipe(recipe)}
+                className={cn(
+                  "group relative wellness-card hover:shadow-2xl transition-all duration-700 overflow-hidden cursor-pointer p-0 border-none rounded-[56px] hover:-translate-y-2 shadow-xl",
+                  recipe.bg,
+                  recipe.featured && filteredRecipes.length > 1 ? "md:col-span-2" : "md:col-span-1"
+                )}
+              >
+                <div className={cn("relative overflow-hidden", recipe.featured && filteredRecipes.length > 1 ? "aspect-video md:aspect-[3/1]" : "aspect-[4/3]")}>
+                  <ResponsiveImage 
+                    src={recipe.img} 
+                    className="w-full h-full object-cover transition-all duration-[2s] group-hover:scale-110 group-hover:rotate-1"
+                    alt={recipe.title}
+                    widths={[600, 1200]}
+                  />
+                  <div className="absolute top-8 left-8 right-8 flex justify-between items-start z-10">
+                    <span className="bg-white/95 backdrop-blur-md text-secondary px-5 py-2 rounded-full text-[11px] font-extrabold uppercase tracking-[0.2em] shadow-2xl">
+                      {recipe.tag}
+                    </span>
+                    <button
+                      onClick={(e) => handleToggleSave(e, recipe.id)}
+                      className={cn(
+                        "p-3 rounded-2xl backdrop-blur-md transition-all hover:scale-110",
+                        isRecipeSaved(recipe.id)
+                          ? "bg-primary text-black shadow-lg shadow-primary/20"
+                          : "bg-black/20 text-white border border-white/10"
+                      )}
+                    >
+                      <Bookmark className={cn("w-4 h-4", isRecipeSaved(recipe.id) ? "fill-current" : "")} />
+                    </button>
+                  </div>
+
+                  {/* Remaining Goal Match Badge Overlay */}
+                  <div className="absolute top-20 left-8 z-10">
+                    {fitsCalorieBudget ? (
+                      <span className="px-3.5 py-1.5 rounded-xl bg-emerald-500/90 backdrop-blur-md border border-emerald-300 text-slate-950 font-black text-[11px] shadow-lg flex items-center gap-1.5">
+                        <CheckCircle size={13} /> Fits Remaining Budget ({recipe.kcal} kcal)
+                      </span>
+                    ) : (
+                      <span className="px-3.5 py-1.5 rounded-xl bg-amber-500/90 backdrop-blur-md border border-amber-300 text-slate-950 font-extrabold text-[11px] shadow-lg flex items-center gap-1.5">
+                        <Flame size={13} /> +{kcalDiff} kcal over remaining
+                      </span>
                     )}
-                  >
-                    <Bookmark className={cn("w-4 h-4", isRecipeSaved(recipe.id) ? "fill-current" : "")} />
-                  </button>
-                </div>
-                <div className="absolute inset-0 bg-gradient-to-t from-secondary/95 via-secondary/20 to-transparent opacity-90 group-hover:opacity-70 transition-opacity duration-700" />
-                <div className="absolute bottom-10 left-10 right-10 text-left space-y-4">
-                  <h3 className="text-4xl md:text-5xl font-extrabold text-white lowercase tracking-tighter leading-none group-hover:translate-x-2 transition-transform duration-700">{recipe.title}</h3>
-                  <div className="flex gap-8 items-center border-t border-white/10 pt-4">
-                    <div className="flex items-center gap-3">
-                      <Flame className="w-5 h-5 text-emerald-400 drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]" />
-                      <span className="text-sm font-extrabold text-white lowercase italic">{recipe.kcal} <span className="opacity-40 not-italic">energy</span></span>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <Timer className="w-5 h-5 text-emerald-400 opacity-60" />
-                      <span className="text-sm font-extrabold text-white/90 lowercase italic">{recipe.time} <span className="opacity-40 not-italic">prep</span></span>
+                  </div>
+
+                  <div className="absolute inset-0 bg-gradient-to-t from-secondary/95 via-secondary/20 to-transparent opacity-90 group-hover:opacity-70 transition-opacity duration-700" />
+                  <div className="absolute bottom-8 left-8 right-8 text-left space-y-3">
+                    <h3 className="text-3xl md:text-5xl font-extrabold text-white lowercase tracking-tighter leading-none group-hover:translate-x-2 transition-transform duration-700">{recipe.title}</h3>
+                    <div className="flex gap-6 items-center border-t border-white/10 pt-3">
+                      <div className="flex items-center gap-2">
+                        <Flame className="w-4 h-4 text-emerald-400 drop-shadow-[0_0_8px_rgba(52,211,153,0.5)]" />
+                        <span className="text-xs font-extrabold text-white lowercase italic">{recipe.kcal} <span className="opacity-40 not-italic">energy</span></span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Zap className="w-4 h-4 text-cyan-400" />
+                        <span className="text-xs font-extrabold text-white lowercase italic">{recipe.pro} <span className="opacity-40 not-italic">protein</span></span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Timer className="w-4 h-4 text-emerald-400 opacity-60" />
+                        <span className="text-xs font-extrabold text-white/90 lowercase italic">{recipe.time} <span className="opacity-40 not-italic">prep</span></span>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            </Card>
-          </motion.div>
-        ))}
+              </Card>
+            </motion.div>
+          );
+        })}
       </div>
 
       {/* Instant Portions System */}

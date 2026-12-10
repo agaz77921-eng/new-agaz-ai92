@@ -186,7 +186,7 @@ export const Dashboard = ({ profile, onOpenSubscription }: DashboardProps) => {
                  <ResponsiveImage src="https://images.unsplash.com/photo-1538805060514-97d9cc17730c?q=80&w=800&auto=format&fit=crop" className="w-full h-full object-cover opacity-40 scale-125 transition-transform duration-1000 group-hover:scale-110" alt="steps-bg" />
                  <div className="absolute inset-0 bg-gradient-to-t from-primary/80 to-transparent" />
               </div>
-              <Activity size={ICONS.standard} className="opacity-100 relative z-10 drop-shadow-md" />
+              <Activity size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6 opacity-100 relative z-10 drop-shadow-md" />
               <div className="relative z-10">
                 <p className="text-headline-md font-black leading-none tracking-tighter italic">{perf.steps.toLocaleString()}</p>
                 <p className="text-label-sm font-black uppercase tracking-[0.3em] opacity-80 mt-1 md:mt-2">biological steps</p>
@@ -205,7 +205,7 @@ export const Dashboard = ({ profile, onOpenSubscription }: DashboardProps) => {
                  <div className="absolute inset-0 bg-gradient-to-t from-surface-high/90 via-surface-high/40 to-transparent" />
               </div>
               <div className="relative z-10 flex justify-between items-start">
-                <Camera size={ICONS.standard} className="text-primary opacity-100 drop-shadow-[0_0_8px_#10b981]" />
+                <Camera size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6 text-primary opacity-100 drop-shadow-[0_0_8px_#10b981]" />
                 <div className="px-2 py-0.5 bg-primary/20 rounded-full text-label-sm !text-[7px] font-black text-primary uppercase tracking-widest border border-primary/30 animate-pulse">Neural Active</div>
               </div>
               <div className="relative z-10">
@@ -224,7 +224,7 @@ export const Dashboard = ({ profile, onOpenSubscription }: DashboardProps) => {
                  <ResponsiveImage src="https://images.unsplash.com/photo-1526506118085-60ce8714f8c5?q=80&w=800&auto=format&fit=crop" className="w-full h-full object-cover opacity-20 scale-125 transition-transform duration-1000 group-hover:scale-110" alt="energy-bg" />
                  <div className="absolute inset-0 bg-gradient-to-t from-surface-high/90 to-transparent" />
               </div>
-              <Flame size={ICONS.standard} className="text-secondary opacity-100 relative z-10 drop-shadow-[0_0_8px_rgba(0,224,255,0.8)]" />
+              <Flame size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6 text-secondary opacity-100 relative z-10 drop-shadow-[0_0_8px_rgba(0,224,255,0.8)]" />
               <div className="relative z-10">
                 <p className="text-headline-md font-black leading-none tracking-tighter italic text-secondary group-hover:text-white transition-colors">{perf.caloriesBurned.toLocaleString()}</p>
                 <p className="text-label-sm font-black uppercase tracking-[0.2em] opacity-60 mt-1 md:mt-2">metabolic output</p>
@@ -259,14 +259,14 @@ export const Dashboard = ({ profile, onOpenSubscription }: DashboardProps) => {
           <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
           
           <div className="flex flex-col md:flex-row items-center gap-6 md:gap-10 relative z-10">
-            <div className="w-16 h-16 md:w-20 md:h-20 bg-primary/10 border border-primary/20 rounded-2xl md:rounded-3xl flex items-center justify-center text-primary relative shrink-0">
-               <Activity size={ICONS.hero} className="animate-pulse" />
+            <div className="w-14 h-14 md:w-20 md:h-20 bg-primary/10 border border-primary/20 rounded-2xl md:rounded-3xl flex items-center justify-center text-primary relative shrink-0">
+               <Activity size={ICONS.hero} className="w-7 h-7 md:w-10 md:h-10 animate-pulse" />
                <div className="absolute -top-1 -right-1 w-3 h-3 md:w-4 md:h-4 bg-primary rounded-full blur-sm" />
             </div>
             
             <div className="flex-1 text-center md:text-left min-w-0">
               <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/5 text-slate-400 rounded-full border border-white/5 mb-3">
-                 <Shield size={ICONS.tiny} />
+                 <Shield size={ICONS.tiny} className="w-3.5 h-3.5 md:w-4 md:h-4" />
                  <span className="text-label-sm !text-[7px] font-black uppercase tracking-widest italic">Micronutrient Matrix v2.0</span>
               </div>
               <h3 className="text-headline-lg font-black text-secondary lowercase tracking-tighter italic leading-tight md:leading-none mb-2 md:mb-3">Bio-Optimization Intelligence</h3>
@@ -275,8 +275,8 @@ export const Dashboard = ({ profile, onOpenSubscription }: DashboardProps) => {
               </p>
             </div>
             
-            <div className="w-12 h-12 md:w-16 md:h-16 rounded-full bg-primary flex items-center justify-center text-black shadow-2xl shadow-primary/20 hover:scale-110 active:scale-95 transition-all shrink-0">
-               <ArrowRight size={ICONS.standard} />
+            <div className="w-10 h-10 md:w-16 md:h-16 rounded-full bg-primary flex items-center justify-center text-black shadow-2xl shadow-primary/20 hover:scale-110 active:scale-95 transition-all shrink-0">
+               <ArrowRight size={ICONS.standard} className="w-4 h-4 md:w-6 md:h-6" />
             </div>
           </div>
         </Card>
@@ -396,12 +396,12 @@ export const Dashboard = ({ profile, onOpenSubscription }: DashboardProps) => {
                         <div className="flex flex-wrap items-center gap-2 md:gap-3">
                           <span className="text-primary text-[7px] font-black uppercase py-1 px-2.5 bg-primary/10 border border-primary/20 rounded-full tracking-widest italic">{session.type}</span>
                           <span className="text-slate-300 text-label-sm !text-[8px] font-black flex items-center gap-1.5 uppercase tracking-widest italic shrink-0">
-                            <Clock size={ICONS.tiny} /> {session.time}
+                            <Clock size={ICONS.tiny} className="w-3 h-3 md:w-4 md:h-4" /> {session.time}
                           </span>
                         </div>
                       </div>
-                      <div className="w-10 h-10 bg-surface-high rounded-xl flex items-center justify-center text-primary border border-white/5 shadow-inner shrink-0">
-                        <session.icon size={ICONS.small} />
+                      <div className="w-8 h-8 md:w-10 md:h-10 bg-surface-high rounded-xl flex items-center justify-center text-primary border border-white/5 shadow-inner shrink-0">
+                        <session.icon size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5" />
                       </div>
                    </div>
                    
@@ -441,8 +441,8 @@ export const Dashboard = ({ profile, onOpenSubscription }: DashboardProps) => {
             </div>
             <div className="flex justify-between items-start mb-8">
               <h4 className="text-display-md font-black text-secondary lowercase tracking-tighter italic">Daily Profile</h4>
-              <div className="p-3 bg-accent/10 border border-accent/20 rounded-xl shadow-xl shrink-0">
-                <Activity size={ICONS.standard} className="text-accent" />
+              <div className="p-2 md:p-3 bg-accent/10 border border-accent/20 rounded-xl shadow-xl shrink-0">
+                <Activity size={ICONS.standard} className="w-4 h-4 md:w-6 md:h-6 text-accent" />
               </div>
             </div>
             <div className="space-y-6">
@@ -452,8 +452,8 @@ export const Dashboard = ({ profile, onOpenSubscription }: DashboardProps) => {
                 className="flex items-center gap-4 p-4 bg-surface-high/50 rounded-2xl border border-white/5 group/meal cursor-pointer hover:bg-surface-highest transition-all duration-300"
                 onClick={() => window.dispatchEvent(new CustomEvent('change-view', { detail: 'nutrition' }))}
               >
-                <div className="w-10 h-10 bg-surface rounded-xl shadow-xl border border-white/5 flex items-center justify-center shrink-0">
-                  <Clock size={ICONS.small} className="text-slate-300" />
+                <div className="w-8 h-8 md:w-10 md:h-10 bg-surface rounded-xl shadow-xl border border-white/5 flex items-center justify-center shrink-0">
+                  <Clock size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5 text-slate-300" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-label-sm !text-[7px] font-black text-slate-300 uppercase tracking-widest mb-0.5">Recent Log</p>
@@ -481,8 +481,8 @@ export const Dashboard = ({ profile, onOpenSubscription }: DashboardProps) => {
         >
           <div className="wellness-card bg-transparent border-none flex flex-col md:flex-row items-center gap-6 p-6 md:p-8 relative z-10">
             <div className="relative shrink-0">
-              <div className="w-14 h-14 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-center relative z-10 text-primary transition-all duration-700 group-hover:scale-105">
-                <Brain size={ICONS.hero} />
+              <div className="w-11 h-11 md:w-14 md:h-14 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-center relative z-10 text-primary transition-all duration-700 group-hover:scale-105">
+                <Brain size={ICONS.hero} className="w-6 h-6 md:w-10 md:h-10" />
               </div>
               <div className="absolute -bottom-1 -right-1 bg-background p-1 rounded-full shadow-2xl z-20 border border-white/5">
                 <div className="w-2.5 h-2.5 bg-primary rounded-full animate-pulse" />

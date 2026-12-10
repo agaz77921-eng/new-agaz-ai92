@@ -14,6 +14,7 @@ import { Reports } from "./views/Reports";
 import { Subscription } from "./views/Subscription";
 import { BioIntelligence } from "./views/BioIntelligence";
 import { AICoach } from "./views/AICoach";
+import { MacroAnalytics } from "./views/MacroAnalytics";
 import { Login } from "./views/Login";
 import { aggregateDailyMetrics } from "./services/trackingService";
 import { auth, db, onAuthStateChangeWrapper } from "./lib/firebase";
@@ -21,7 +22,63 @@ import { User } from "firebase/auth";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { handleFirestoreError, OperationType } from "./lib/firestoreUtils";
 
+import { BioSyncToast } from "./components/BioSyncToast";
+import { useTheme } from "./hooks/useTheme";
+
+const DEFAULT_GUEST_USER: any = {
+  uid: "guest-user",
+  displayName: "Guest User",
+  email: "guest@fittgenz.app",
+};
+
+const DEFAULT_GUEST_PROFILE: UserProfile = {
+  name: "Alex Johnson",
+  age: 24,
+  weight: 76.5,
+  height: 178,
+  activityLevel: "MODERATE",
+  goal: "maintain",
+  healthIssues: "None",
+  conditions: [],
+  onboardingComplete: true,
+  dailyGoals: {
+    protein: 140,
+    carbs: 220,
+    fats: 65,
+    kcal: 2030
+  },
+  mealLogs: [
+    {
+      id: "log-1",
+      name: "Protein Oats with Blueberries",
+      kcal: 420,
+      protein: 32,
+      carbs: 58,
+      fats: 8,
+      timestamp: new Date().toISOString(),
+      type: "BREAKFAST"
+    },
+    {
+      id: "log-2",
+      name: "Grilled Chicken Salad",
+      kcal: 510,
+      protein: 48,
+      carbs: 22,
+      fats: 16,
+      timestamp: new Date().toISOString(),
+      type: "LUNCH"
+    }
+  ],
+  dailyLogs: [],
+  performance: {
+    steps: 7450,
+    caloriesBurned: 520,
+    streak: 6
+  }
+};
+
 export default function App() {
+  const { theme } = useTheme();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -51,59 +108,75 @@ export default function App() {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChangeWrapper(async (user) => {
-      setUser(user);
-      if (user) {
-        try {
-          // 1. Try Firestore if available
-          if (db && Object.keys(db).length > 0) {
-            const docRef = doc(db, "users", user.uid);
-            const docSnap = await getDoc(docRef);
-            if (docSnap.exists()) {
-              const loadedProfile = sanitizeProfile(docSnap.data());
-              setProfile(aggregateDailyMetrics(loadedProfile));
-              setLoading(false);
-              return;
-            }
-          }
-          
-          // 2. Fallback to Local Storage
-          const savedRaw = localStorage.getItem("fittgenz_profile");
-          if (savedRaw) {
-            try {
-              const localProfile = JSON.parse(savedRaw);
-              if (localProfile && typeof localProfile === "object") {
-                const loadedProfile = sanitizeProfile(localProfile);
-                setProfile(aggregateDailyMetrics(loadedProfile));
-              }
-            } catch (e) {
-              console.warn("Local profile parse error:", e);
-            }
-          }
-        } catch (error) {
+      try {
+        setUser(user);
+        if (user) {
           try {
+            // 1. Try Firestore if available
+            if (db && Object.keys(db).length > 0) {
+              const docRef = doc(db, "users", user.uid);
+              const docSnap = await getDoc(docRef);
+              if (docSnap.exists()) {
+                const loadedProfile = sanitizeProfile(docSnap.data());
+                setProfile(aggregateDailyMetrics(loadedProfile));
+                setLoading(false);
+                return;
+              }
+            }
+            
+            // 2. Fallback to Local Storage
+            const savedRaw = localStorage.getItem("fittgenz_profile");
+            if (savedRaw) {
+              try {
+                const localProfile = JSON.parse(savedRaw);
+                if (localProfile && typeof localProfile === "object") {
+                  const loadedProfile = sanitizeProfile(localProfile);
+                  setProfile(aggregateDailyMetrics(loadedProfile));
+                }
+              } catch (e) {
+                console.warn("Local profile parse error:", e);
+              }
+            }
+          } catch (error) {
             handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
-          } catch (thrownErr) {
-            console.error("Firestore loaded error caught locally:", thrownErr);
+            
+            // Fallback to local storage on error
+            const savedRaw = localStorage.getItem("fittgenz_profile");
+            if (savedRaw) {
+              try {
+                const localProfile = JSON.parse(savedRaw);
+                if (localProfile && typeof localProfile === "object") {
+                  const loadedProfile = sanitizeProfile(localProfile);
+                  setProfile(aggregateDailyMetrics(loadedProfile));
+                }
+              } catch (e) {
+                console.warn("Local profile parse error on fallback:", e);
+              }
+            }
           }
-          
-          // Fallback to local storage on error
+        } else {
+          setUser(DEFAULT_GUEST_USER as User);
           const savedRaw = localStorage.getItem("fittgenz_profile");
           if (savedRaw) {
             try {
               const localProfile = JSON.parse(savedRaw);
               if (localProfile && typeof localProfile === "object") {
-                const loadedProfile = sanitizeProfile(localProfile);
-                setProfile(aggregateDailyMetrics(loadedProfile));
+                setProfile(aggregateDailyMetrics(sanitizeProfile(localProfile)));
+              } else {
+                setProfile(aggregateDailyMetrics(DEFAULT_GUEST_PROFILE));
               }
             } catch (e) {
-              console.warn("Local profile parse error on fallback:", e);
+              setProfile(aggregateDailyMetrics(DEFAULT_GUEST_PROFILE));
             }
+          } else {
+            setProfile(aggregateDailyMetrics(DEFAULT_GUEST_PROFILE));
           }
         }
-      } else {
-        setProfile(null);
+      } catch (globalAuthErr) {
+        console.warn("Auth state sync handled:", globalAuthErr);
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     });
 
     return () => unsubscribe();
@@ -178,6 +251,7 @@ export default function App() {
       case "reports": return <Reports profile={profile} onUpdateProfile={updateProfile} />;
       case "bio-intelligence": return <BioIntelligence profile={profile} onUpdateProfile={updateProfile} />;
       case "ai-coach": return <AICoach profile={profile} onUpdateProfile={updateProfile} />;
+      case "macro-analytics": return <MacroAnalytics profile={profile} onBack={() => setCurrentView("nutrition")} />;
       case "profile": return <Profile profile={profile} onUpdateProfile={updateProfile} onOpenSubscription={() => setCurrentView("subscription")} />;
       case "subscription": return <Subscription onBack={() => setCurrentView("profile")} onComplete={(sub) => {
         updateProfile({ ...profile, subscription: sub });
@@ -190,6 +264,7 @@ export default function App() {
   const getBackgroundForView = (view: View) => {
     switch (view) {
       case "nutrition":
+      case "macro-analytics":
       case "scanner":
       case "recipes":
         return "https://images.unsplash.com/photo-1490645935967-10de6ba17061?q=80&w=2000&auto=format&fit=crop";
@@ -251,6 +326,7 @@ export default function App() {
         </svg>
       </div>
 
+      <BioSyncToast />
       <TopAppBar profile={profile} />
       <main className="pt-14 pb-20 relative min-h-screen">
         {renderView()}

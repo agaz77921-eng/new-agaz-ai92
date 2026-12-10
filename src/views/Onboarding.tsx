@@ -10,6 +10,7 @@ import { cn } from "@/src/lib/utils";
 import { IMAGES } from "@/src/constants";
 import { ResponsiveImage } from "@/src/components/ResponsiveImage";
 import { Logo } from "@/src/components/Logo";
+import { triggerHaptic } from "@/src/lib/haptics";
 
 interface OnboardingProps {
   onComplete: (profile: Omit<UserProfile, "onboardingComplete">) => void;
@@ -586,37 +587,40 @@ export const Onboarding = ({ onComplete }: OnboardingProps) => {
       </div>
 
       <div className="mt-auto">
-        <Button size="xl" className="w-full py-8 rounded-[32px] shadow-2xl shadow-primary/30" onClick={() => onComplete({ 
-          goal, 
-          conditions, 
-          healthIssues,
-          bodyType,
-          email, 
-          password,
-          age: parseInt(age) || 0,
-          weight: parseInt(weight) || 0,
-          height: parseInt(height) || 0,
-          activityLevel,
-          dailyGoals: (() => {
-            const w = parseInt(weight) || 70;
-            const protein = goal === "muscle-gain" ? Math.round(w * 2.2) : Math.round(w * 1.8);
-            const carbs = goal === "fat-loss" ? 150 : 300;
-            const fats = 70;
-            return {
-              protein,
-              carbs,
-              fats,
-              kcal: (protein * 4) + (carbs * 4) + (fats * 9)
-            };
-          })(),
-          performance: {
-            steps: 0,
-            caloriesBurned: 0,
-            streak: 0
-          },
-          workouts: [],
-          mealLogs: []
-        })}>
+        <Button size="xl" className="w-full py-8 rounded-[32px] shadow-2xl shadow-primary/30" onClick={() => {
+          triggerHaptic("goal");
+          onComplete({ 
+            goal, 
+            conditions, 
+            healthIssues,
+            bodyType,
+            email, 
+            password,
+            age: parseInt(age) || 0,
+            weight: parseInt(weight) || 0,
+            height: parseInt(height) || 0,
+            activityLevel,
+            dailyGoals: (() => {
+              const w = parseInt(weight) || 70;
+              const protein = goal === "muscle-gain" ? Math.round(w * 2.2) : Math.round(w * 1.8);
+              const carbs = goal === "fat-loss" ? 150 : 300;
+              const fats = 70;
+              return {
+                protein,
+                carbs,
+                fats,
+                kcal: (protein * 4) + (carbs * 4) + (fats * 9)
+              };
+            })(),
+            performance: {
+              steps: 0,
+              caloriesBurned: 0,
+              streak: 0
+            },
+            workouts: [],
+            mealLogs: []
+          });
+        }}>
           <span className="text-2xl font-extrabold lowercase">generate my plan</span>
         </Button>
       </div>

@@ -39,13 +39,20 @@ export const AICoach: React.FC<AICoachViewProps> = ({ profile }) => {
   const [activeTab, setActiveTab] = useState<'matrix' | 'strategy'>('matrix');
 
   useEffect(() => {
+    let isMounted = true;
     const fetchInsights = async () => {
-      setLoadingInsights(true);
-      const data = await getProactiveInsights(profile);
-      setInsights(data);
-      setLoadingInsights(false);
+      try {
+        setLoadingInsights(true);
+        const data = await getProactiveInsights(profile);
+        if (isMounted) setInsights(data || []);
+      } catch (err) {
+        console.warn("Proactive insights fetch error handled:", err);
+      } finally {
+        if (isMounted) setLoadingInsights(false);
+      }
     };
     fetchInsights();
+    return () => { isMounted = false; };
   }, [profile]);
 
   const stats = useMemo(() => {

@@ -49,6 +49,30 @@
       },
       "required": ["goal", "conditions", "onboardingComplete", "age", "weight", "height", "activityLevel"]
     },
+    "ChatSession": {
+      "title": "AICoach Chat Session",
+      "description": "A persistent fitness advice chat session with the AI Coach.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": { "type": "string", "enum": ["user", "model"] },
+              "text": { "type": "string" },
+              "timestamp": { "type": "string" }
+            },
+            "required": ["role", "text"]
+          }
+        }
+      },
+      "required": ["id", "title", "createdAt", "updatedAt", "messages"]
+    },
     "MealLog": {
       "title": "Logged Meal",
       "description": "A specific food entry logged by the user.",
@@ -99,6 +123,10 @@
     "/users/{userId}/workouts/{workoutId}": {
       "schema": "Workout",
       "description": "Individual workout sessions logged by the user."
+    },
+    "/users/{userId}/chatSessions/{sessionId}": {
+      "schema": "ChatSession",
+      "description": "Fitness advice chat history sessions for the AI Coach."
     }
   }
 }

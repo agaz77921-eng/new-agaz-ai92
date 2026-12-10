@@ -15,6 +15,8 @@ import { cn } from "@/src/lib/utils";
 import { motion, AnimatePresence } from "motion/react";
 import { generateReport } from "@/src/services/trackingService";
 import { AppScaffold } from "../components/AppScaffold";
+import { RollingCaloricChart } from "@/src/components/RollingCaloricChart";
+import { ThirtyDayTrendsChart } from "@/src/components/ThirtyDayTrendsChart";
 import { ICONS } from "../constants";
 
 interface ProgressProps {
@@ -100,7 +102,7 @@ export const Progress = ({ profile, onUpdateProfile }: ProgressProps) => {
       >
         <div className="space-y-4 min-w-0 flex-1">
           <div className="inline-flex items-center gap-2 px-3 py-1 bg-primary/10 text-primary rounded-full border border-primary/20">
-             <TrendingUp size={ICONS.tiny} className="animate-bounce" />
+             <TrendingUp size={ICONS.tiny} className="w-3 h-3 md:w-4 md:h-4 animate-bounce" />
              <span className="text-label-sm !text-[8px] font-black uppercase tracking-widest italic">Matrix Synchronized</span>
           </div>
           <h1 className="text-display-lg font-black text-secondary lowercase tracking-tighter leading-[1.1] md:leading-[0.8] italic">
@@ -122,6 +124,9 @@ export const Progress = ({ profile, onUpdateProfile }: ProgressProps) => {
            </div>
         </div>
       </motion.header>
+
+      {/* Interactive 30-Day Biometric & Caloric & Micronutrient Trends Graph */}
+      <ThirtyDayTrendsChart profile={profile} />
 
       {/* Zone Selectors */}
       <motion.div 
@@ -343,7 +348,10 @@ export const Progress = ({ profile, onUpdateProfile }: ProgressProps) => {
             )}
 
             {activeZone === "METABOLIC" && (
-              <motion.div className="space-y-12">
+              <motion.div className="space-y-8">
+                 {/* 7-Day Rolling Caloric Average Chart */}
+                 <RollingCaloricChart profile={profile} />
+
                  <Card className="wellness-card p-10 bg-surface border border-white/5 shadow-2xl rounded-[48px]">
                     <div className="flex justify-between items-center mb-8">
                        <div className="text-left border-l-8 border-primary pl-5">
@@ -450,7 +458,7 @@ export const Progress = ({ profile, onUpdateProfile }: ProgressProps) => {
             </p>
             <div className="flex justify-center pt-4 md:pt-6">
               <Button size="xl" className="w-full md:w-auto px-8 md:px-16 py-4 md:py-7 rounded-2xl md:rounded-[32px] text-white shadow-2xl shadow-primary/20 bg-primary hover:bg-primary-dark border-none text-label-lg font-black italic tracking-tighter transition-all hover:md:px-20">
-                 Sync Life Stats <ArrowUpRight size={ICONS.standard} className="ml-2 md:ml-4 animate-bounce" />
+                 Sync Life Stats <ArrowUpRight size={ICONS.standard} className="w-4 h-4 md:w-6 md:h-6 ml-2 md:ml-4 animate-bounce" />
               </Button>
             </div>
          </div>

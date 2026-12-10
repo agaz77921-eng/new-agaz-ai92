@@ -1,18 +1,62 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Card } from "./Card";
 import { Button } from "./Button";
-import { Bot, Send, X, Terminal, Activity, Zap, Shield, Cpu, Lock, Globe } from "lucide-react";
+import { 
+  Bot, 
+  Send, 
+  X, 
+  Terminal, 
+  Activity, 
+  Zap, 
+  Shield, 
+  Cpu, 
+  Lock, 
+  Globe, 
+  History, 
+  Plus, 
+  Trash2, 
+  MessageSquare, 
+  Clock, 
+  ChevronLeft,
+  ChevronRight,
+  Sparkles
+} from "lucide-react";
 import { cn } from "../lib/utils";
 import { motion, AnimatePresence } from "motion/react";
 import { UserProfile } from "../types";
 import { getCoachAdvice, getProactiveInsights } from "../services/aiService";
-
+import { auth, db } from "../lib/firebase";
+import { 
+  doc, 
+  setDoc, 
+  getDocs, 
+  deleteDoc, 
+  collection, 
+  query, 
+  orderBy, 
+  onSnapshot 
+} from "firebase/firestore";
+import { handleFirestoreError, OperationType } from "../lib/firestoreUtils";
 import { ICONS } from "../constants";
 
 interface AICoachProps {
   isOpen: boolean;
   onClose: () => void;
   profile: UserProfile;
+}
+
+export interface ChatMessage {
+  role: "user" | "model";
+  text: string;
+  timestamp?: string;
+}
+
+export interface ChatSessionData {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: ChatMessage[];
 }
 
 const Waveform = ({ isProcessing }: { isProcessing: boolean }) => (
@@ -40,59 +84,263 @@ const Waveform = ({ isProcessing }: { isProcessing: boolean }) => (
 );
 
 export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
-  const [messages, setMessages] = useState<{ role: "user" | "model"; text: string }[]>([
+  const [sessions, setSessions] = useState<ChatSessionData[]>([]);
+  const [currentSessionId, setCurrentSessionId] = useState<string>("");
+  const [messages, setMessages] = useState<ChatMessage[]>([
     { role: "model", text: "hello! i've analyzed your recent wellness activity. how can I help you optimize your recovery or nutrition today?" }
   ]);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
+  const [showHistorySidebar, setShowHistorySidebar] = useState(false);
   const [proactiveInsights, setProactiveInsights] = useState<{ type: string; title: string; description: string; impact: string }[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const userId = auth?.currentUser?.uid || "default_user";
+
+  // Load chat sessions from Firestore
+  useEffect(() => {
+    if (!isOpen) return;
+
+    let isSubscribed = true;
+    const path = `users/${userId}/chatSessions`;
+
+    // Try Firestore real-time snapshot or one-time fetch
+    const fetchSessions = async () => {
+      try {
+        if (db && Object.keys(db).length > 0 && userId !== "default_user") {
+          const sessionsRef = collection(db, "users", userId, "chatSessions");
+          const q = query(sessionsRef, orderBy("updatedAt", "desc"));
+          
+          const unsubscribe = onSnapshot(q, (snapshot) => {
+            if (!isSubscribed) return;
+            const loadedSessions: ChatSessionData[] = [];
+            snapshot.forEach((docSnap) => {
+              const data = docSnap.data() as ChatSessionData;
+              loadedSessions.push(data);
+            });
+
+            setSessions(loadedSessions);
+
+            // If no active session selected or current is invalid, select most recent or create new
+            if (loadedSessions.length > 0 && (!currentSessionId || !loadedSessions.find(s => s.id === currentSessionId))) {
+              setCurrentSessionId(loadedSessions[0].id);
+              setMessages(loadedSessions[0].messages || []);
+            }
+          }, (err) => {
+            handleFirestoreError(err, OperationType.GET, path);
+            fallbackLoadLocal();
+          });
+
+          return () => unsubscribe();
+        } else {
+          fallbackLoadLocal();
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, path);
+        fallbackLoadLocal();
+      }
+    };
+
+    const fallbackLoadLocal = () => {
+      try {
+        const saved = localStorage.getItem(`fittgenz_chat_sessions_${userId}`);
+        if (saved) {
+          const parsed = JSON.parse(saved) as ChatSessionData[];
+          if (Array.isArray(parsed)) {
+            setSessions(parsed);
+            if (parsed.length > 0 && (!currentSessionId || !parsed.find(s => s.id === currentSessionId))) {
+              setCurrentSessionId(parsed[0].id);
+              setMessages(parsed[0].messages || []);
+            }
+          }
+        }
+      } catch (e) {
+        console.warn("Local chat sessions load error:", e);
+      }
+    };
+
+    fetchSessions();
+
+    return () => {
+      isSubscribed = false;
+    };
+  }, [isOpen, userId]);
+
+  // Load proactive insights on open
   useEffect(() => {
     if (isOpen) {
+      let isMounted = true;
       const loadInsights = async () => {
-        const insights = await getProactiveInsights(profile);
-        setProactiveInsights(insights);
-        
-        // Find high impact macro or training alerts
-        const criticalAlert = insights.find(i => i.impact === "HIGH");
-        if (criticalAlert) {
-          setIsTyping(true);
-          setTimeout(() => {
-            setMessages(prev => [...prev, { 
-              role: "model", 
-              text: `[PROACTIVE_ANALYSIS] detected ${criticalAlert.type} variance. ${criticalAlert.title}: ${criticalAlert.description}. would you like a detailed meal plan or exercise adjustment to compensate?` 
-            }]);
-            setIsTyping(false);
-          }, 1000);
+        try {
+          const insights = await getProactiveInsights(profile);
+          if (!isMounted) return;
+          setProactiveInsights(insights || []);
+          
+          // Find high impact macro or training alerts
+          const criticalAlert = (insights || []).find(i => i?.impact === "HIGH");
+          if (criticalAlert && messages.length <= 1) {
+            setIsTyping(true);
+            setTimeout(() => {
+              if (isMounted) {
+                const alertMsg: ChatMessage = { 
+                  role: "model", 
+                  text: `[PROACTIVE_ANALYSIS] detected ${criticalAlert.type} variance. ${criticalAlert.title}: ${criticalAlert.description}. would you like a detailed meal plan or exercise adjustment to compensate?` 
+                };
+                setMessages(prev => [...prev, alertMsg]);
+                setIsTyping(false);
+              }
+            }, 1000);
+          }
+        } catch (err) {
+          console.warn("Modal insights load error handled:", err);
         }
       };
       loadInsights();
+      return () => { isMounted = false; };
     }
   }, [isOpen, profile]);
 
+  // Auto scroll
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [messages, isTyping]);
 
+  // Save current active session to Firestore & local storage
+  const saveSessionToStorage = async (updatedMessages: ChatMessage[], existingTitle?: string) => {
+    const activeId = currentSessionId || `session_${Date.now()}`;
+    if (!currentSessionId) setCurrentSessionId(activeId);
+
+    // Generate intelligent session title from user's first input
+    const firstUserMsg = updatedMessages.find(m => m.role === "user")?.text;
+    const computedTitle = existingTitle || (firstUserMsg 
+      ? (firstUserMsg.length > 30 ? firstUserMsg.substring(0, 30) + "..." : firstUserMsg) 
+      : "Fitness Protocol Advice");
+
+    const sessionData: ChatSessionData = {
+      id: activeId,
+      title: computedTitle,
+      createdAt: sessions.find(s => s.id === activeId)?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      messages: updatedMessages
+    };
+
+    // Update state list
+    setSessions(prev => {
+      const exists = prev.some(s => s.id === activeId);
+      if (exists) {
+        return prev.map(s => s.id === activeId ? sessionData : s);
+      }
+      return [sessionData, ...prev];
+    });
+
+    // Save to Firestore if connected
+    if (db && Object.keys(db).length > 0 && userId !== "default_user") {
+      try {
+        const docRef = doc(db, "users", userId, "chatSessions", activeId);
+        await setDoc(docRef, sessionData, { merge: true });
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.WRITE, `users/${userId}/chatSessions/${activeId}`);
+        } catch (e) {
+          console.warn("Firestore write session handled locally:", e);
+        }
+      }
+    }
+
+    // Always fallback to LocalStorage as well
+    try {
+      const currentList = sessions.filter(s => s.id !== activeId);
+      const updatedList = [sessionData, ...currentList];
+      localStorage.setItem(`fittgenz_chat_sessions_${userId}`, JSON.stringify(updatedList));
+    } catch (e) {
+      console.warn("Local storage session save error:", e);
+    }
+  };
+
+  const createNewSession = () => {
+    const newId = `session_${Date.now()}`;
+    const initialMsgs: ChatMessage[] = [
+      { role: "model", text: "hello! starting a new advisory session. what fitness or nutrition topic would you like to explore?" }
+    ];
+    setCurrentSessionId(newId);
+    setMessages(initialMsgs);
+    setShowHistorySidebar(false);
+
+    saveSessionToStorage(initialMsgs, "New Protocol Advice");
+  };
+
+  const selectSession = (session: ChatSessionData) => {
+    setCurrentSessionId(session.id);
+    setMessages(session.messages || []);
+    setShowHistorySidebar(false);
+  };
+
+  const handleDeleteSession = async (e: React.MouseEvent, idToDelete: string) => {
+    e.stopPropagation();
+    
+    // Remove from state
+    const updatedSessions = sessions.filter(s => s.id !== idToDelete);
+    setSessions(updatedSessions);
+
+    if (currentSessionId === idToDelete) {
+      if (updatedSessions.length > 0) {
+        setCurrentSessionId(updatedSessions[0].id);
+        setMessages(updatedSessions[0].messages || []);
+      } else {
+        createNewSession();
+      }
+    }
+
+    // Delete from Firestore
+    if (db && Object.keys(db).length > 0 && userId !== "default_user") {
+      try {
+        const docRef = doc(db, "users", userId, "chatSessions", idToDelete);
+        await deleteDoc(docRef);
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.DELETE, `users/${userId}/chatSessions/${idToDelete}`);
+        } catch (e) {
+          console.warn("Firestore delete session handled:", e);
+        }
+      }
+    }
+
+    // Update LocalStorage
+    try {
+      localStorage.setItem(`fittgenz_chat_sessions_${userId}`, JSON.stringify(updatedSessions));
+    } catch (e) {
+      console.warn("Local storage delete session error:", e);
+    }
+  };
+
   const handleSend = async () => {
     if (!input.trim() || isTyping) return;
 
-    const userMessage = { role: "user" as const, text: input };
-    setMessages(prev => [...prev, userMessage]);
+    const userMessage: ChatMessage = { role: "user", text: input, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+    const updatedMsgsWithUser = [...messages, userMessage];
+    setMessages(updatedMsgsWithUser);
     setInput("");
     setIsTyping(true);
 
-    const history = messages.map(m => ({
+    // Save prompt immediately
+    saveSessionToStorage(updatedMsgsWithUser);
+
+    const history = updatedMsgsWithUser.map(m => ({
       role: m.role === "model" ? "model" as const : "user" as const,
       text: m.text
     }));
 
     const advice = await getCoachAdvice(input, profile, history);
-    setMessages(prev => [...prev, { role: "model", text: advice }]);
+    const modelMessage: ChatMessage = { role: "model", text: advice, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
+    
+    const finalMsgs = [...updatedMsgsWithUser, modelMessage];
+    setMessages(finalMsgs);
     setIsTyping(false);
+
+    // Save full completed interaction to Firestore
+    saveSessionToStorage(finalMsgs);
   };
 
   const baseSuggestions = [
@@ -120,15 +368,15 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: "100%", opacity: 0 }}
             transition={{ type: "spring", damping: 30, stiffness: 300 }}
-            className="w-full max-w-2xl h-[100dvh] md:h-[80vh] flex flex-col relative overflow-hidden bg-surface border-t border-x md:border border-white/10 rounded-t-[40px] md:rounded-[48px] shadow-2xl"
+            className="w-full max-w-4xl h-[100dvh] md:h-[85vh] flex flex-col relative overflow-hidden bg-surface border-t border-x md:border border-white/10 rounded-t-[40px] md:rounded-[48px] shadow-2xl"
           >
             {/* Header */}
             <header className="relative z-40 p-4 md:p-6 flex justify-between items-center bg-surface-high/80 backdrop-blur-md border-b border-white/5 gap-3">
                <div className="flex items-center gap-3 min-w-0">
                   <div className="relative shrink-0">
-                    <div className="w-10 h-10 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-center relative shadow-lg">
-                       <Bot className="text-primary" size={ICONS.standard} />
-                       <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-background p-0.5 rounded-full shadow-md">
+                    <div className="w-8 h-8 md:w-10 md:h-10 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-center relative shadow-lg">
+                       <Bot className="text-primary w-4 h-4 md:w-6 md:h-6" size={ICONS.standard} />
+                       <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 md:w-3 md:h-3 bg-background p-0.5 rounded-full shadow-md">
                           <div className={cn(
                             "w-full h-full rounded-full animate-pulse transition-colors duration-500",
                             isTyping ? "bg-[#F59E0B]" : "bg-emerald-500"
@@ -153,16 +401,116 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
                   </div>
                </div>
 
+               <div className="flex items-center gap-2">
+                 {/* Past Sessions Drawer Toggle */}
+                 <button
+                  type="button"
+                  onClick={() => setShowHistorySidebar(!showHistorySidebar)}
+                  className={cn(
+                    "px-2.5 md:px-3 py-1.5 md:py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border cursor-pointer",
+                    showHistorySidebar 
+                      ? "bg-primary text-slate-950 border-primary" 
+                      : "bg-surface-high text-slate-300 border-white/10 hover:bg-white/5"
+                  )}
+                 >
+                   <History size={16} className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                   <span className="hidden sm:inline italic uppercase text-[10px] tracking-wider">Past Sessions ({sessions.length})</span>
+                 </button>
 
-               <button 
-                onClick={onClose} 
-                className="w-10 h-10 bg-background border border-white/5 rounded-xl flex items-center justify-center text-slate-500 hover:text-white transition-all active:scale-95 shrink-0"
-               >
-                 <X size={ICONS.small} />
-               </button>
+                 <button
+                  type="button"
+                  onClick={createNewSession}
+                  className="px-2.5 md:px-3 py-1.5 md:py-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/20 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                  title="New Session"
+                 >
+                   <Plus size={16} className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                   <span className="hidden sm:inline italic uppercase text-[10px] tracking-wider">New</span>
+                 </button>
+
+                 <button 
+                  onClick={onClose} 
+                  className="w-8 h-8 md:w-10 md:h-10 bg-background border border-white/5 rounded-xl flex items-center justify-center text-slate-500 hover:text-white transition-all active:scale-95 shrink-0"
+                 >
+                   <X size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5" />
+                 </button>
+               </div>
             </header>
 
             <div className="flex flex-1 min-h-0 overflow-hidden relative z-30">
+              {/* History Sidebar */}
+              <AnimatePresence>
+                {showHistorySidebar && (
+                  <motion.aside
+                    initial={{ x: -280, opacity: 0 }}
+                    animate={{ x: 0, opacity: 1 }}
+                    exit={{ x: -280, opacity: 0 }}
+                    transition={{ type: "spring", damping: 25, stiffness: 250 }}
+                    className="w-72 bg-slate-950/95 border-r border-white/10 flex flex-col z-40 absolute md:relative inset-y-0 left-0 shadow-2xl backdrop-blur-xl"
+                  >
+                    <div className="p-4 border-b border-white/5 flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-slate-200 font-bold text-xs">
+                        <History size={14} className="text-primary" />
+                        <span className="uppercase tracking-wider italic">Chat History</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={createNewSession}
+                        className="p-1.5 bg-primary/10 border border-primary/20 text-primary hover:bg-primary hover:text-slate-950 rounded-lg transition-all"
+                        title="New Chat"
+                      >
+                        <Plus size={14} />
+                      </button>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                      {sessions.length === 0 ? (
+                        <div className="p-6 text-center text-slate-500 text-xs italic">
+                          No saved sessions found in Firestore. Start a session to record advice.
+                        </div>
+                      ) : (
+                        sessions.map((sess) => {
+                          const isActive = sess.id === currentSessionId;
+                          return (
+                            <div
+                              key={sess.id}
+                              onClick={() => selectSession(sess)}
+                              className={cn(
+                                "p-3 rounded-2xl border transition-all cursor-pointer group flex items-start justify-between gap-2",
+                                isActive 
+                                  ? "bg-primary/15 border-primary/40 text-slate-100 shadow-md" 
+                                  : "bg-surface-high/40 border-white/5 text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                              )}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 mb-1">
+                                  <MessageSquare size={12} className={isActive ? "text-primary" : "text-slate-500"} />
+                                  <h4 className="text-xs font-bold truncate italic lowercase">{sess.title}</h4>
+                                </div>
+                                <div className="flex items-center gap-2 text-[10px] text-slate-500">
+                                  <Clock size={10} />
+                                  <span>{new Date(sess.updatedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}</span>
+                                  <span>• {sess.messages?.length || 0} msgs</span>
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={(e) => handleDeleteSession(e, sess.id)}
+                                className="opacity-0 group-hover:opacity-100 p-1 text-slate-500 hover:text-red-400 transition-all rounded"
+                                title="Delete Session"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </motion.aside>
+                )}
+              </AnimatePresence>
+
+              {/* Chat View */}
               <main className="flex-1 flex flex-col min-h-0 relative bg-surface">
                 <div 
                   ref={scrollRef}
@@ -189,9 +537,12 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
                             {m.text}
                           </p>
                         </div>
-                        <span className="text-label-sm text-slate-600 px-2 shrink-0">
-                          {m.role === "model" ? "Agent Feedback" : "Direct Link"}
-                        </span>
+                        <div className="flex items-center gap-2 px-2 shrink-0">
+                          <span className="text-label-sm text-slate-600">
+                            {m.role === "model" ? "Agent Feedback" : "Direct Link"}
+                          </span>
+                          {m.timestamp && <span className="text-[9px] text-slate-600">• {m.timestamp}</span>}
+                        </div>
                       </div>
                     </motion.div>
                   ))}
@@ -222,6 +573,7 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
                      {suggestionChips.map(chip => (
                        <button
                         key={chip}
+                        type="button"
                         onClick={() => setInput(chip)}
                         className="px-4 py-1.5 bg-background border border-white/5 text-label-sm text-slate-500 hover:bg-primary/20 hover:text-primary transition-all whitespace-nowrap rounded-xl lowercase italic active:scale-95 shrink-0"
                        >
@@ -242,11 +594,12 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
                        />
                     </div>
                     <button 
+                      type="button"
                       onClick={handleSend}
                       disabled={!input.trim() || isTyping}
-                      className="w-12 h-12 shrink-0 bg-primary text-black rounded-2xl flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-all disabled:opacity-20 translate-z-0"
+                      className="w-10 h-10 md:w-12 md:h-12 shrink-0 bg-primary text-black rounded-2xl flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-all disabled:opacity-20 translate-z-0 cursor-pointer"
                     >
-                      <Send size={ICONS.standard} />
+                      <Send size={ICONS.standard} className="w-4 h-4 md:w-6 md:h-6" />
                     </button>
                   </div>
                 </div>
@@ -258,3 +611,4 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
     </AnimatePresence>
   );
 };
+

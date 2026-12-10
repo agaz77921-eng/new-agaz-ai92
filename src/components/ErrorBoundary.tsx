@@ -44,9 +44,10 @@ export class ErrorBoundary extends React.Component<Props, State> {
     };
 
     ErrorBoundary.globalPromiseHandler = (event: PromiseRejectionEvent) => {
-      console.error("Global unhandled promise rejection caught:", event.reason);
-      // Log to console so diagnostics can see it, but do not set hasError: true
-      // to avoid crashing the whole UI for background or non-fatal promise failures
+      console.warn("Global promise rejection handled gracefully:", event.reason);
+      if (typeof event.preventDefault === "function") {
+        event.preventDefault();
+      }
     };
 
     window.addEventListener("error", ErrorBoundary.globalErrorHandler);

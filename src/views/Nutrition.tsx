@@ -2,17 +2,30 @@ import React, { useState, useMemo } from "react";
 import { Card } from "@/src/components/Card";
 import { Button } from "@/src/components/Button";
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend } from "recharts";
-import { Utensils, Droplets, Egg, Cookie, ChevronRight, Activity, Settings2, Check, X, Search, PlusCircle, FlaskConical, Zap, Shield, Microscope, Sprout, Dna, Flame, Camera } from "lucide-react";
+import { Utensils, Droplets, Egg, Cookie, ChevronRight, Activity, Settings2, Check, X, Search, PlusCircle, FlaskConical, Zap, Shield, Microscope, Sprout, Dna, Flame, Camera, UtensilsCrossed, BarChart2, Info } from "lucide-react";
 import { cn } from "@/src/lib/utils";
 import { motion, AnimatePresence } from "motion/react";
 import { UserProfile, MealLog } from "../types";
 import { searchNutrition } from "../services/aiService";
 import { SuccessFeedback } from "@/src/components/SuccessFeedback";
-import { getFoodImg } from "../lib/food";
+import { getFoodImg, getGroundedFoodImage } from "../lib/food";
 import { AppScaffold } from "@/src/components/AppScaffold";
+import { VerifiedDataBadge } from "@/src/components/VerifiedDataBadge";
+import { 
+  toggleItemDryCooked, 
+  saveUserFoodCorrection, 
+  recalculateItemWithQuantity, 
+  combineItemResults, 
+  IndividualFoodResult, 
+  CalculatedNutrient 
+} from "../utils/nutritionLookupEngine";
 import { ICONS } from "../constants";
 import { Scanner } from "./Scanner";
 import { FoodPattern } from "@/src/components/FoodPattern";
+import { EasyNutritionGuide } from "@/src/components/EasyNutritionGuide";
+import { NutrientBadgeSimple } from "@/src/components/NutrientBadgeSimple";
+import { triggerBioSyncToast } from "@/src/components/BioSyncToast";
+import { DeficitShoppingExporter } from "@/src/components/DeficitShoppingExporter";
 
 interface NutritionProps {
   profile: UserProfile;
@@ -29,6 +42,8 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
   const [editingMicros, setEditingMicros] = useState(false);
   const [newMicro, setNewMicro] = useState("");
   const [showSuccess, setShowSuccess] = useState(false);
+  const [editingCorrectionItem, setEditingCorrectionItem] = useState<IndividualFoodResult | null>(null);
+  const [correctionForm, setCorrectionForm] = useState<{ kcal: number; protein: number; carbs: number; fats: number }>({ kcal: 0, protein: 0, carbs: 0, fats: 0 });
   
   const goals = profile.dailyGoals;
   const [tempGoals, setTempGoals] = useState(goals);
@@ -112,13 +127,21 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
 
   const allVitamins = useMemo(() => {
     const vits = new Set<string>();
-    mealLogs.forEach(log => log.micros?.vitamins?.forEach(v => vits.add(v)));
+    mealLogs.forEach(log => {
+      if (log.micros && typeof log.micros === 'object') {
+        log.micros.vitamins?.forEach?.(v => vits.add(v));
+      }
+    });
     return Array.from(vits);
   }, [mealLogs]);
 
   const allMinerals = useMemo(() => {
     const mins = new Set<string>();
-    mealLogs.forEach(log => log.micros?.minerals?.forEach(m => mins.add(m)));
+    mealLogs.forEach(log => {
+      if (log.micros && typeof log.micros === 'object') {
+        log.micros.minerals?.forEach?.(m => mins.add(m));
+      }
+    });
     return Array.from(mins);
   }, [mealLogs]);
 
@@ -169,6 +192,7 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
     }
 
     setIsSearchingAI(true);
+    setSearchResult(null);
     const result = await searchNutrition(mealSearch);
     if (result) {
       setSearchResult(result);
@@ -177,14 +201,23 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
   };
 
   const handleSaveGoals = () => {
+    const totalKcal = tempGoals.protein * 4 + tempGoals.carbs * 4 + tempGoals.fats * 9;
     onUpdateProfile({
       ...profile,
       dailyGoals: {
         ...tempGoals,
-        kcal: tempGoals.protein * 4 + tempGoals.carbs * 4 + tempGoals.fats * 9
+        kcal: totalKcal
       }
     });
     setIsEditingGoals(false);
+
+    triggerBioSyncToast({
+      title: "DAILY GOAL ACTIVATED",
+      message: `Targets set: ${totalKcal} kcal (${tempGoals.protein}g Protein | ${tempGoals.carbs}g Carbs | ${tempGoals.fats}g Fats)`,
+      type: "goal",
+      haptic: "goal",
+      details: "Bio-ledger goal matrix updated"
+    });
   };
 
   const handleConfirmLog = (data: any) => {
@@ -206,6 +239,14 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
       mealLogs: [...(profile.mealLogs || []), log]
     });
 
+    triggerBioSyncToast({
+      title: "NUTRITION SYNCED",
+      message: `Logged ${log.name} (+${log.kcal} kcal, ${log.protein}g P)`,
+      type: "nutrition",
+      haptic: "success",
+      details: "Nutritional macros added to daily ledger"
+    });
+
     setShowSuccess(true);
     setSearchResult(null);
     setMealSearch("");
@@ -219,24 +260,126 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
     });
   };
 
+  const handleToggleItemDryState = (itemIndex: number) => {
+    if (!searchResult || !searchResult.items || !searchResult.items[itemIndex]) return;
+    const currentItem = searchResult.items[itemIndex];
+    const updatedItem = toggleItemDryCooked(currentItem, !currentItem.isDry);
+
+    const newItems = [...searchResult.items];
+    newItems[itemIndex] = updatedItem;
+
+    const combined = combineItemResults(newItems, searchResult.name);
+    setSearchResult(combined);
+  };
+
+  const handleItemQuantityChange = (itemIndex: number, newAmount: number, newUnit: string) => {
+    if (!searchResult || !searchResult.items || !searchResult.items[itemIndex]) return;
+    const currentItem = searchResult.items[itemIndex];
+    const safeAmount = Math.max(0.1, isNaN(newAmount) ? 1 : newAmount);
+
+    const updatedItem = recalculateItemWithQuantity(currentItem, safeAmount, newUnit);
+    const newItems = [...searchResult.items];
+    newItems[itemIndex] = updatedItem;
+
+    const combined = combineItemResults(newItems, searchResult.name);
+    setSearchResult(combined);
+  };
+
+  const handleOpenCorrectionSheet = (item: IndividualFoodResult) => {
+    const w = item.weightGrams || 100;
+    const baseKcal = item.basePer100g ? item.basePer100g.kcal : Math.round((item.kcal / w) * 100);
+    const baseProtein = item.basePer100g ? item.basePer100g.protein : Math.round(((item.protein / w) * 100) * 10) / 10;
+    const baseCarbs = item.basePer100g ? item.basePer100g.carbs : Math.round(((item.carbs / w) * 100) * 10) / 10;
+    const baseFats = item.basePer100g ? item.basePer100g.fats : Math.round(((item.fats / w) * 100) * 10) / 10;
+
+    setCorrectionForm({ kcal: baseKcal, protein: baseProtein, carbs: baseCarbs, fats: baseFats });
+    setEditingCorrectionItem(item);
+  };
+
+  const handleConfirmSaveCorrection = () => {
+    if (!editingCorrectionItem) return;
+    saveUserFoodCorrection(
+      editingCorrectionItem.canonicalName || editingCorrectionItem.name,
+      correctionForm,
+      editingCorrectionItem.baseMicroProfile
+    );
+
+    if (searchResult && searchResult.items) {
+      const idx = searchResult.items.findIndex((i: IndividualFoodResult) => i.id === editingCorrectionItem.id);
+      if (idx !== -1) {
+        const item = searchResult.items[idx];
+        const updatedItem = {
+          ...item,
+          basePer100g: correctionForm,
+          isUserCorrection: true,
+          source: "User Saved Custom Correction"
+        };
+        const recalculated = recalculateItemWithQuantity(updatedItem, item.amount, item.unit);
+        const newItems = [...searchResult.items];
+        newItems[idx] = recalculated;
+        const combined = combineItemResults(newItems, searchResult.name);
+        setSearchResult(combined);
+      }
+    }
+
+    triggerBioSyncToast({
+      title: "CUSTOM CORRECTION SAVED",
+      message: `Saved verified per-100g macros (${correctionForm.kcal} kcal, ${correctionForm.protein}g P, ${correctionForm.carbs}g C, ${correctionForm.fats}g F) for "${editingCorrectionItem.canonicalName || editingCorrectionItem.name}".`,
+      type: "nutrition",
+      haptic: "success"
+    });
+
+    setEditingCorrectionItem(null);
+  };
+
+  const recalculateCombinedTotal = (items: IndividualFoodResult[]) => {
+    let totalKcal = 0;
+    let totalProtein = 0;
+    let totalCarbs = 0;
+    let totalFats = 0;
+    let allVerified = true;
+
+    for (const item of items) {
+      totalKcal += Number(item.kcal || 0);
+      totalProtein += Number(item.protein || 0);
+      totalCarbs += Number(item.carbs || 0);
+      totalFats += Number(item.fats || 0);
+      if (!item.isVerified) allVerified = false;
+    }
+
+    setSearchResult({
+      ...searchResult,
+      kcal: Math.round(totalKcal),
+      protein: Math.round(totalProtein * 10) / 10,
+      carbs: Math.round(totalCarbs * 10) / 10,
+      fats: Math.round(totalFats * 10) / 10,
+      items,
+      isVerified: allVerified
+    });
+  };
+
   const handleRemoveMicro = (type: 'vitamins' | 'minerals', value: string) => {
     if (!searchResult) return;
+    const currentMicros = searchResult.micros || { vitamins: [], minerals: [] };
+    const currentList = currentMicros[type] || [];
     setSearchResult({
       ...searchResult,
       micros: {
-        ...searchResult.micros,
-        [type]: searchResult.micros[type].filter((v: string) => v !== value)
+        ...currentMicros,
+        [type]: currentList.filter((v: string) => v !== value)
       }
     });
   };
 
   const handleAddMicro = (type: 'vitamins' | 'minerals') => {
     if (!searchResult || !newMicro.trim()) return;
+    const currentMicros = searchResult.micros || { vitamins: [], minerals: [] };
+    const currentList = currentMicros[type] || [];
     setSearchResult({
       ...searchResult,
       micros: {
-        ...searchResult.micros,
-        [type]: [...new Set([...searchResult.micros[type], newMicro.trim().toUpperCase()])]
+        ...currentMicros,
+        [type]: [...new Set([...currentList, newMicro.trim().toUpperCase()])]
       }
     });
     setNewMicro("");
@@ -391,7 +534,7 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                     <h2 className="text-headline-md font-black text-secondary lowercase tracking-tighter leading-none italic truncate">energy <span className="text-primary italic">allocation</span></h2>
                     {isManualTarget && (
                       <div className="px-2 py-0.5 bg-primary/10 border border-primary/20 rounded-md flex items-center gap-1.5 animate-pulse shrink-0">
-                        <Settings2 size={ICONS.tiny} className="text-primary" />
+                        <Settings2 size={ICONS.tiny} className="w-3 h-3 md:w-4 md:h-4 text-primary" />
                         <span className="text-label-sm !text-[7px] font-black text-primary uppercase tracking-widest italic">Manual Protocol</span>
                       </div>
                     )}
@@ -464,6 +607,24 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                 transition={{ duration: 1.5, delay: 0.5, ease: "circOut" }}
               />
             </div>
+
+            {/* Navigation Button to 7-Day Macro Analytics Line Chart */}
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('change-view', { detail: 'macro-analytics' }))}
+              className="w-full mt-3 p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500/20 via-blue-500/20 to-purple-500/20 border border-emerald-500/30 hover:border-emerald-500/60 transition-all flex items-center justify-between group shadow-lg"
+            >
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 group-hover:scale-110 transition-transform">
+                  <BarChart2 size={20} className="w-4 h-4 md:w-5 md:h-5" />
+                </div>
+                <div className="text-left">
+                  <span className="text-xs font-black text-white uppercase tracking-wider block">7-Day Macro Intake vs Target Goals</span>
+                  <span className="text-[10px] text-slate-300 font-medium">Compare actual protein, carbs, fats & calories over 7 days</span>
+                </div>
+              </div>
+              <ChevronRight size={18} className="w-4 h-4 md:w-[18px] md:h-[18px] text-emerald-400 group-hover:translate-x-1 transition-transform" />
+            </button>
           </div>
         </Card>
       </motion.section>
@@ -825,6 +986,16 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
           </div>
         </div>
 
+        {/* Deficit Recovery Shopping Exporter */}
+        <DeficitShoppingExporter 
+          currentMacros={currentMacros}
+          targetGoals={goals}
+          userConditions={profile.conditions}
+        />
+
+        {/* Beginner Friendly Nutrition Guide */}
+        <EasyNutritionGuide />
+
         <AnimatePresence>
           {searchResult && (
             <motion.div 
@@ -834,95 +1005,421 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
               className="overflow-hidden"
             >
               <Card className="wellness-card p-0 bg-white border-2 border-emerald-50 shadow-xl mt-6 overflow-hidden">
-                <div className="relative h-44 md:h-56 overflow-hidden group">
-                  <FoodPattern className="w-full h-full" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-white via-white/10 to-transparent" />
-                  <div className="absolute bottom-6 left-8 right-8 flex justify-between items-end">
-                    <div>
-                      <h3 className="text-2xl font-black text-slate-800 lowercase leading-tight">{searchResult.name}</h3>
-                      <div className="flex items-center gap-2 mt-1">
-                        <span className="text-primary text-[9px] font-black uppercase tracking-[0.2em]">{searchResult.servingSize}</span>
-                        <div className="px-1.2 py-0.5 bg-primary/20 border border-primary/30 rounded-md flex items-center gap-1">
-                          <FlaskConical className="w-2.5 h-2.5 text-primary" />
-                          <span className="text-[6px] font-black text-primary uppercase tracking-widest italic">AI Verified</span>
+                {/* Hero Header Image with Grounded Lookup */}
+                {(() => {
+                  const heroImgUrl = getGroundedFoodImage(searchResult.name);
+                  return (
+                    <div className="relative h-44 md:h-52 overflow-hidden group bg-slate-950 flex items-center justify-center">
+                      {heroImgUrl ? (
+                        <>
+                          <img 
+                            src={heroImgUrl} 
+                            alt={searchResult.name} 
+                            className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" 
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/60 to-transparent" />
+                        </>
+                      ) : (
+                        <div className="w-full h-full bg-slate-900 relative flex items-center justify-center">
+                          <FoodPattern className="w-full h-full opacity-30" />
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-900/80 to-slate-900/40" />
+                          <div className="relative z-10 flex items-center gap-3 text-slate-300">
+                            <div className="p-2.5 md:p-3.5 rounded-2xl bg-white/10 border border-white/15 backdrop-blur-md text-amber-400 shadow-inner">
+                              <UtensilsCrossed size={28} className="w-5 h-5 md:w-7 md:h-7" />
+                            </div>
+                            <div>
+                              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 block">Food Profile</span>
+                              <span className="text-xs font-bold text-slate-200">Grounded Nutrient Data</span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="absolute bottom-4 left-6 right-6 flex justify-between items-end z-20">
+                        <div>
+                          <h3 className="text-xl md:text-2xl font-black text-white capitalize leading-tight drop-shadow-md">
+                            {searchResult.name}
+                          </h3>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span className="text-emerald-400 text-[10px] font-black uppercase tracking-[0.2em] bg-slate-950/80 px-2.5 py-0.5 rounded-md border border-white/10 backdrop-blur-md">
+                              {searchResult.servingSize}
+                            </span>
+                            <VerifiedDataBadge itemName={searchResult.name} source={searchResult.source} isVerified={searchResult.isVerified} size="sm" />
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                </div>
+                  );
+                })()}
 
-                <div className="p-8 space-y-8">
-                  <div className="flex items-center justify-between">
+                <div className="p-6 md:p-8 space-y-6">
+                  {/* Sanity Validation Notice */}
+                  {searchResult.validationStatus && searchResult.validationStatus.message && (
+                    <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-900 text-xs font-bold flex items-center gap-2">
+                      <FlaskConical size={16} className="text-amber-700 shrink-0" />
+                      <span>{searchResult.validationStatus.message}</span>
+                    </div>
+                  )}
+
+                  {/* Food Description & Nutritional Profile */}
+                  {searchResult.description && (
+                    <div className="p-4 md:p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-slate-900">
+                          <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-700">
+                            <Info size={16} />
+                          </div>
+                          <span className="text-xs font-black uppercase tracking-wider text-slate-900">
+                            Food Description & Profile
+                          </span>
+                        </div>
+                        {searchResult.tags && searchResult.tags.length > 0 && (
+                          <div className="hidden sm:flex flex-wrap gap-1.5 items-center">
+                            {searchResult.tags.slice(0, 3).map((tag: string) => (
+                              <span
+                                key={tag}
+                                className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200/70"
+                              >
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <p className="text-xs md:text-sm font-medium text-slate-700 leading-relaxed text-left">
+                        {searchResult.description}
+                      </p>
+                      {searchResult.tags && searchResult.tags.length > 0 && (
+                        <div className="flex sm:hidden flex-wrap gap-1.5 items-center pt-1">
+                          {searchResult.tags.map((tag: string) => (
+                            <span
+                              key={tag}
+                              className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200/70"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Wellness Insight / Coach Note */}
+                  {searchResult.coachNote && (
+                    <div className="wellness-card bg-emerald-500/5 border border-emerald-500/20 p-4 md:p-5 rounded-2xl md:rounded-3xl shadow-xs relative overflow-hidden group">
+                      <div className="absolute top-0 right-0 p-4 opacity-5 text-emerald-600 group-hover:scale-125 transition-transform duration-[2s]">
+                        <Zap size={80} className="fill-emerald-600" />
+                      </div>
+                      <div className="flex items-center gap-2 mb-2">
+                        <Zap size={16} className="text-emerald-600 fill-emerald-600 shadow-[0_0_8px_#10b981]" />
+                        <span className="text-xs font-black uppercase tracking-wider text-emerald-700">Coach Insight & Timing</span>
+                      </div>
+                      <p className="text-xs md:text-sm font-bold text-slate-800 leading-relaxed italic text-left relative z-10">
+                        "{searchResult.coachNote}"
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Individual Food Items Breakdown */}
+                  {searchResult.items && searchResult.items.length > 0 && (
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                        <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                          <Microscope className="w-4 h-4 text-emerald-600" />
+                          Individual Food Items Breakdown ({searchResult.items.length})
+                        </h4>
+                        <span className="text-[10px] text-slate-500 font-mono font-bold">Grounded Database Matching</span>
+                      </div>
+
+                      <div className="grid gap-3">
+                        {searchResult.items.map((item: IndividualFoodResult, idx: number) => (
+                          <div key={item.id || idx} className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div>
+                                <span className="text-sm font-black text-slate-900 block">{item.name}</span>
+                                {item.parsedSummary && (
+                                  <div className="my-1">
+                                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200/80 shadow-xs">
+                                      {item.parsedSummary}
+                                    </span>
+                                  </div>
+                                )}
+                                <span className="text-[10px] text-slate-500 font-mono font-bold block">
+                                  Base 100g: {item.basePer100g?.kcal || 0} kcal | {item.basePer100g?.protein || 0}g P | {item.basePer100g?.carbs || 0}g C | {item.basePer100g?.fats || 0}g F
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <VerifiedDataBadge itemName={item.name} source={item.source} isVerified={item.isVerified} size="sm" />
+                                
+                                {item.hasDryCookedOption && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleItemDryState(idx)}
+                                    className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border transition-all bg-emerald-500/10 text-emerald-800 border-emerald-500/30 hover:bg-emerald-500/20"
+                                  >
+                                    State: {item.isDry ? "Dry Weight" : "Cooked Weight"} (Click to Switch)
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* SINGLE QUANTITY CONTROL AT TOP */}
+                            <div className="p-3.5 rounded-xl bg-white border border-slate-200/90 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-2xs">
+                              <div className="flex items-center gap-2">
+                                <Utensils size={16} className="text-emerald-600" />
+                                <span className="text-xs font-black text-slate-800 uppercase tracking-wider">Adjust Quantity & Unit:</span>
+                              </div>
+
+                              <div className="flex items-center gap-2.5 w-full sm:w-auto">
+                                <div className="flex items-center bg-slate-100 rounded-xl border border-slate-200 p-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const step = item.unit === "g" ? 10 : 1;
+                                      handleItemQuantityChange(idx, Math.max(0.1, item.amount - step), item.unit);
+                                    }}
+                                    className="w-8 h-8 rounded-lg bg-white shadow-2xs hover:bg-slate-200 font-black text-slate-800 text-sm flex items-center justify-center transition-colors shrink-0"
+                                  >
+                                    -
+                                  </button>
+                                  <input
+                                    type="number"
+                                    value={item.amount}
+                                    onChange={(e) => handleItemQuantityChange(idx, Number(e.target.value), item.unit)}
+                                    className="w-16 text-center font-black text-base text-slate-900 bg-transparent border-none focus:ring-0 p-0"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const step = item.unit === "g" ? 10 : 1;
+                                      handleItemQuantityChange(idx, item.amount + step, item.unit);
+                                    }}
+                                    className="w-8 h-8 rounded-lg bg-white shadow-2xs hover:bg-slate-200 font-black text-slate-800 text-sm flex items-center justify-center transition-colors shrink-0"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+
+                                <select
+                                  value={item.unit}
+                                  onChange={(e) => handleItemQuantityChange(idx, item.amount, e.target.value)}
+                                  className="bg-slate-100 border border-slate-200 rounded-xl text-xs font-black text-slate-800 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                                >
+                                  {(item.allowedUnits || ["g", "piece", "cup", "tbsp", "plate"]).map(u => (
+                                    <option key={u} value={u}>
+                                      {u === "g" ? "Grams (g)" : u === "piece" ? "Piece / Portion" : u === "cup" ? "Cup (240g)" : u === "tbsp" ? "Tbsp (15g)" : u === "plate" ? "Plate (300g)" : u}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            </div>
+
+                            {/* DISPLAY ONLY MACRO CARDS */}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                              {/* KCAL */}
+                              <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 flex flex-col items-center justify-center shadow-2xs text-center">
+                                <div className="flex items-center gap-1 mb-1">
+                                  <Flame size={14} className="w-3 h-3 md:w-3.5 md:h-3.5 text-amber-600 fill-amber-600/20" />
+                                  <span className="text-[10px] font-black text-amber-950 uppercase tracking-wider">Kcal</span>
+                                </div>
+                                <div className="text-xl md:text-2xl font-black text-amber-950 tracking-tight">
+                                  {item.kcal} <span className="text-xs font-extrabold text-amber-900">kcal</span>
+                                </div>
+                              </div>
+
+                              {/* PROTEIN */}
+                              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 flex flex-col items-center justify-center shadow-2xs text-center">
+                                <div className="flex items-center gap-1 mb-1">
+                                  <Egg size={14} className="w-3 h-3 md:w-3.5 md:h-3.5 text-emerald-600" />
+                                  <span className="text-[10px] font-black text-emerald-950 uppercase tracking-wider">Protein</span>
+                                </div>
+                                <div className="text-xl md:text-2xl font-black text-emerald-950 tracking-tight">
+                                  {item.protein} <span className="text-xs font-extrabold text-emerald-900">g</span>
+                                </div>
+                              </div>
+
+                              {/* CARBS */}
+                              <div className="p-3 rounded-xl bg-blue-50 border border-blue-300 flex flex-col items-center justify-center shadow-2xs text-center">
+                                <div className="flex items-center gap-1 mb-1">
+                                  <Utensils size={14} className="w-3 h-3 md:w-3.5 md:h-3.5 text-blue-600" />
+                                  <span className="text-[10px] font-black text-blue-950 uppercase tracking-wider">Carbs</span>
+                                </div>
+                                <div className="text-xl md:text-2xl font-black text-blue-950 tracking-tight">
+                                  {item.carbs} <span className="text-xs font-extrabold text-blue-900">g</span>
+                                </div>
+                              </div>
+
+                              {/* FATS */}
+                              <div className="p-3 rounded-xl bg-orange-50 border border-orange-300 flex flex-col items-center justify-center shadow-2xs text-center">
+                                <div className="flex items-center gap-1 mb-1">
+                                  <Droplets size={14} className="w-3 h-3 md:w-3.5 md:h-3.5 text-orange-600" />
+                                  <span className="text-[10px] font-black text-orange-950 uppercase tracking-wider">Fats</span>
+                                </div>
+                                <div className="text-xl md:text-2xl font-black text-orange-950 tracking-tight">
+                                  {item.fats} <span className="text-xs font-extrabold text-orange-900">g</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Item-level description & insight if multiple items */}
+                            {item.description && searchResult.items && searchResult.items.length > 1 && (
+                              <div className="p-3 rounded-xl bg-white border border-slate-200/80 shadow-2xs space-y-1">
+                                <div className="flex items-center gap-1.5 text-slate-800">
+                                  <Info size={13} className="text-emerald-600 shrink-0" />
+                                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-700">Item Detail</span>
+                                </div>
+                                <p className="text-xs font-medium text-slate-600 leading-relaxed">
+                                  {item.description}
+                                </p>
+                                {item.coachNote && (
+                                  <p className="text-[11px] font-bold text-emerald-800 italic pt-1 border-t border-slate-100">
+                                    💡 {item.coachNote}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+
+                            {/* SMALL TEXT LINK FOR SAVE CORRECTION */}
+                            <div className="flex justify-end pt-1">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenCorrectionSheet(item)}
+                                className="text-xs font-bold text-slate-500 hover:text-emerald-700 hover:underline flex items-center gap-1 transition-colors"
+                              >
+                                ✏️ Save My Correction (Edit per-100g database values)
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Combined Totals Header */}
+                  <div className="flex items-center justify-between border-t border-slate-100 pt-4">
                     <div>
-                      <h4 className="text-secondary font-black text-sm uppercase tracking-widest italic flex items-center gap-2">
-                        <Shield className="w-4 h-4 text-primary" /> Step 1: Review & Finalize
+                      <h4 className="text-slate-900 font-black text-sm uppercase tracking-widest italic flex items-center gap-2">
+                        <Shield className="w-4 h-4 text-emerald-600" /> Combined Meal Summary
                       </h4>
-                      <p className="text-[9px] text-slate-400 font-bold uppercase tracking-tight mt-1">Adjust values if the AI estimate requires precision calibration</p>
+                      <p className="text-[10px] text-slate-500 font-bold uppercase tracking-tight mt-0.5">Summed totals across all parsed items</p>
                     </div>
                     <div className="text-right shrink-0">
-                       <span className="text-[10px] font-black text-primary uppercase tracking-widest animate-pulse whitespace-nowrap">Ready for sync</span>
+                       <span className="text-[10px] font-black text-emerald-700 uppercase tracking-widest animate-pulse whitespace-nowrap">Ready for sync</span>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 md:gap-4">
                     {[
-                      { label: "Energy", key: "kcal", unit: "kcal", color: "text-slate-900", bg: "bg-slate-100", icon: Flame },
-                      { label: "Protein", key: "protein", unit: "g", color: "text-emerald-900", bg: "bg-emerald-100", icon: Egg },
-                      { label: "Carbs", key: "carbs", unit: "g", color: "text-blue-900", bg: "bg-blue-100", icon: Utensils },
-                      { label: "Fats", key: "fats", unit: "g", color: "text-amber-900", bg: "bg-amber-100", icon: Droplets },
+                      { label: "Total Energy", key: "kcal", unit: "kcal", color: "text-amber-950", bg: "bg-amber-50 border border-amber-300", icon: Flame, iconColor: "text-amber-600" },
+                      { label: "Total Protein", key: "protein", unit: "g", color: "text-emerald-950", bg: "bg-emerald-50 border border-emerald-300", icon: Egg, iconColor: "text-emerald-600" },
+                      { label: "Total Carbs", key: "carbs", unit: "g", color: "text-blue-950", bg: "bg-blue-50 border border-blue-300", icon: Utensils, iconColor: "text-blue-600" },
+                      { label: "Total Fats", key: "fats", unit: "g", color: "text-orange-950", bg: "bg-orange-50 border border-orange-300", icon: Droplets, iconColor: "text-orange-600" },
                     ].map(item => (
-                      <div key={item.label} className={cn("p-4 rounded-2xl shadow-sm transition-all hover:shadow-md group border border-white/10", item.bg)}>
-                        <div className="flex items-center gap-1.5 mb-1 opacity-100">
-                          <item.icon size={ICONS.tiny} className={cn("opacity-70", item.color)} />
-                          <span className={cn("text-label-sm !text-[9px] font-black uppercase tracking-widest italic", item.color)}>{item.label}</span>
+                      <div key={item.label} className={cn("p-4 rounded-2xl shadow-2xs transition-all hover:shadow-sm group", item.bg)}>
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <item.icon size={ICONS.tiny} className={cn("w-3 h-3 md:w-4 md:h-4 shrink-0", item.iconColor)} />
+                          <span className={cn("text-[10px] font-black uppercase tracking-widest italic", item.color)}>{item.label}</span>
                         </div>
                         <div className="flex items-baseline gap-1 mt-0.5 md:mt-1">
-                          <input 
-                            type="number"
-                            value={searchResult[item.key as keyof typeof searchResult] || 0}
-                            onChange={(e) => handleUpdateSearchResult(item.key, e.target.value)}
-                            className={cn(
-                              "w-full bg-transparent border-none p-0 font-black text-headline-md tracking-tighter focus:ring-0 italic",
-                              item.color
-                            )}
-                          />
-                          <span className={cn("text-label-sm !text-[10px] font-bold uppercase opacity-60", item.color)}>{item.unit}</span>
+                          <span className={cn("font-black text-headline-md tracking-tighter italic", item.color)}>
+                            {searchResult[item.key as keyof typeof searchResult] || 0}
+                          </span>
+                          <span className={cn("text-[11px] font-black uppercase ml-1", item.color)}>{item.unit}</span>
                         </div>
                       </div>
                     ))}
                   </div>
 
+                  {/* MICRONUTRIENTS BREAKDOWN WITH %DV AND RDAs */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
-                    <div className="p-5 md:p-6 bg-slate-100/50 rounded-[24px] md:rounded-[32px] border border-slate-200/50">
-                      <div className="flex items-center gap-2 md:gap-3 mb-3 md:mb-4">
-                        <Zap className="w-3.5 h-3.5 md:w-4 md:h-4 text-primary" />
-                        <h4 className="text-[10px] md:text-sm font-black text-slate-800 uppercase tracking-wider">Vitamins</h4>
+                    {/* Vitamins */}
+                    <div className="p-5 md:p-6 bg-slate-100/80 rounded-[24px] md:rounded-[32px] border border-slate-200/80 space-y-3">
+                      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                        <div className="flex items-center gap-2">
+                          <Zap className="w-4 h-4 text-purple-600" />
+                          <h4 className="text-xs md:text-sm font-black text-slate-900 uppercase tracking-wider">Vitamins Profile</h4>
+                        </div>
+                        <span className="text-[10px] text-slate-500 font-mono font-bold">%DV for Adult RDA</span>
                       </div>
-                      <div className="flex flex-col gap-1.5">
-                        {searchResult.micros.vitamins.map((v: string) => (
-                          <div key={v} className="px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-between group/chip">
-                            <span className="text-[10px] md:text-xs font-bold text-slate-700 italic">{v}</span>
-                            <div className="w-1.5 h-1.5 rounded-full bg-primary/40 animate-pulse" />
+
+                      <div className="grid grid-cols-1 gap-2 max-h-72 overflow-y-auto pr-1">
+                        {searchResult?.scaledMicros?.vitamins?.map((v: CalculatedNutrient) => (
+                          <div key={v.key} className="p-2.5 rounded-xl bg-purple-50/80 border border-purple-200/80 flex flex-col gap-1 text-xs">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div className={cn("w-2 h-2 rounded-full shrink-0", v.val !== null ? "bg-purple-600 animate-pulse" : "bg-slate-300")} />
+                                <span className="font-extrabold text-purple-950 truncate">{v.name}</span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-bold text-slate-700 font-mono">{v.formattedVal}</span>
+                                <span className={cn(
+                                  "px-2 py-0.5 rounded-md text-[10px] font-black border",
+                                  v.percentDV > 0 
+                                    ? "bg-purple-600 text-white border-purple-700 shadow-2xs" 
+                                    : "bg-slate-200 text-slate-600 border-slate-300"
+                                )}>
+                                  {v.val !== null ? `${v.percentDV}% DV` : "—"}
+                                </span>
+                              </div>
+                            </div>
+                            {v.benefitLine && (
+                              <div className="text-[10px] font-medium text-purple-800/80 italic pl-4">
+                                ↳ {v.benefitLine}
+                              </div>
+                            )}
                           </div>
                         ))}
+
+                        {(!searchResult?.scaledMicros?.vitamins || searchResult.scaledMicros.vitamins.length === 0) && (
+                          <span className="text-xs text-slate-400 font-medium italic">No vitamin data detected</span>
+                        )}
                       </div>
                     </div>
-                    <div className="p-5 md:p-6 bg-slate-100/50 rounded-[24px] md:rounded-[32px] border border-slate-200/50">
-                      <div className="flex items-center gap-2 md:gap-3 mb-3 md:mb-4">
-                        <Activity className="w-3.5 h-3.5 md:w-4 md:h-4 text-accent" />
-                        <h4 className="text-[10px] md:text-sm font-black text-slate-800 uppercase tracking-wider">Minerals</h4>
+
+                    {/* Minerals */}
+                    <div className="p-5 md:p-6 bg-slate-100/80 rounded-[24px] md:rounded-[32px] border border-slate-200/80 space-y-3">
+                      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                        <div className="flex items-center gap-2">
+                          <Activity className="w-4 h-4 text-emerald-600" />
+                          <h4 className="text-xs md:text-sm font-black text-slate-900 uppercase tracking-wider">Minerals Profile</h4>
+                        </div>
+                        <span className="text-[10px] text-slate-500 font-mono font-bold">%DV for Adult RDA</span>
                       </div>
-                      <div className="flex flex-col gap-1.5">
-                        {searchResult.micros.minerals.map((m: string) => (
-                          <div key={m} className="px-3 py-2 rounded-xl bg-white border border-slate-200 shadow-sm flex items-center justify-between group/chip">
-                            <span className="text-[10px] md:text-xs font-bold text-slate-700 italic">{m}</span>
-                            <div className="w-1.5 h-1.5 rounded-full bg-accent/40 animate-pulse" />
+
+                      <div className="grid grid-cols-1 gap-2 max-h-72 overflow-y-auto pr-1">
+                        {searchResult?.scaledMicros?.minerals?.map((m: CalculatedNutrient) => (
+                          <div key={m.key} className="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200/80 flex flex-col gap-1 text-xs">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div className={cn("w-2 h-2 rounded-full shrink-0", m.val !== null ? "bg-emerald-600 animate-pulse" : "bg-slate-300")} />
+                                <span className="font-extrabold text-emerald-950 truncate">{m.name}</span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="font-bold text-slate-700 font-mono">{m.formattedVal}</span>
+                                <span className={cn(
+                                  "px-2 py-0.5 rounded-md text-[10px] font-black border",
+                                  m.percentDV > 0 
+                                    ? "bg-emerald-600 text-white border-emerald-700 shadow-2xs" 
+                                    : "bg-slate-200 text-slate-600 border-slate-300"
+                                )}>
+                                  {m.val !== null ? `${m.percentDV}% DV` : "—"}
+                                </span>
+                              </div>
+                            </div>
+                            {m.benefitLine && (
+                              <div className="text-[10px] font-medium text-emerald-800/80 italic pl-4">
+                                ↳ {m.benefitLine}
+                              </div>
+                            )}
                           </div>
                         ))}
+
+                        {(!searchResult?.scaledMicros?.minerals || searchResult.scaledMicros.minerals.length === 0) && (
+                          <span className="text-xs text-slate-400 font-medium italic">No mineral data detected</span>
+                        )}
                       </div>
                     </div>
                   </div>
-
 
                   <div className="flex flex-col md:flex-row items-center justify-between gap-6 pt-4">
                     <div className="flex flex-wrap justify-center gap-2">
@@ -1114,6 +1611,89 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
               </Card>
             </motion.div>
           </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Correction Modal Sheet */}
+      <AnimatePresence>
+        {editingCorrectionItem && (
+          <div className="fixed inset-0 z-[120] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-3xl p-6 max-w-md w-full space-y-4 border border-slate-200 shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b pb-3">
+                <div>
+                  <h3 className="font-black text-slate-900 text-base uppercase tracking-wider">Save Custom Correction</h3>
+                  <p className="text-xs text-slate-500 font-medium">Edit verified per-100g database values for "{editingCorrectionItem.canonicalName || editingCorrectionItem.name}"</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingCorrectionItem(null)}
+                  className="p-1 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 pt-2">
+                <div>
+                  <label className="text-[10px] font-black uppercase text-amber-900 block mb-1">Calories (Kcal / 100g)</label>
+                  <input
+                    type="number"
+                    value={correctionForm.kcal}
+                    onChange={(e) => setCorrectionForm({ ...correctionForm, kcal: Math.max(0, Number(e.target.value)) })}
+                    className="w-full p-2.5 rounded-xl border border-amber-300 bg-amber-50 font-black text-amber-950 text-sm focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black uppercase text-emerald-900 block mb-1">Protein (g / 100g)</label>
+                  <input
+                    type="number"
+                    value={correctionForm.protein}
+                    onChange={(e) => setCorrectionForm({ ...correctionForm, protein: Math.max(0, Number(e.target.value)) })}
+                    className="w-full p-2.5 rounded-xl border border-emerald-300 bg-emerald-50 font-black text-emerald-950 text-sm focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black uppercase text-blue-900 block mb-1">Carbs (g / 100g)</label>
+                  <input
+                    type="number"
+                    value={correctionForm.carbs}
+                    onChange={(e) => setCorrectionForm({ ...correctionForm, carbs: Math.max(0, Number(e.target.value)) })}
+                    className="w-full p-2.5 rounded-xl border border-blue-300 bg-blue-50 font-black text-blue-950 text-sm focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-black uppercase text-orange-900 block mb-1">Fats (g / 100g)</label>
+                  <input
+                    type="number"
+                    value={correctionForm.fats}
+                    onChange={(e) => setCorrectionForm({ ...correctionForm, fats: Math.max(0, Number(e.target.value)) })}
+                    className="w-full p-2.5 rounded-xl border border-orange-300 bg-orange-50 font-black text-orange-950 text-sm focus:ring-2 focus:ring-orange-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 pt-4 border-t border-slate-100">
+                <Button
+                  variant="ghost"
+                  className="flex-1 py-3 text-xs font-extrabold uppercase text-slate-500"
+                  onClick={() => setEditingCorrectionItem(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  className="flex-1 py-3 text-xs font-black uppercase bg-emerald-600 hover:bg-emerald-700 text-white"
+                  onClick={handleConfirmSaveCorrection}
+                >
+                  Save Correction
+                </Button>
+              </div>
+            </motion.div>
+          </div>
         )}
       </AnimatePresence>
 

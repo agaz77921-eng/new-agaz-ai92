@@ -11,6 +11,12 @@ import { UserProfile, MealLog } from "../types";
 import { getFoodImg } from "../lib/food";
 import { scanImage, searchNutrition, generateFoodImage } from "../services/aiService";
 import { AppScaffold } from "@/src/components/AppScaffold";
+import { NutrientMiniChart } from "@/src/components/NutrientMiniChart";
+import { VerifiedDataBadge } from "@/src/components/VerifiedDataBadge";
+import { NutrientBadgeSimple } from "@/src/components/NutrientBadgeSimple";
+import { EasyNutritionGuide } from "@/src/components/EasyNutritionGuide";
+import { triggerHaptic } from "../lib/haptics";
+import { triggerBioSyncToast } from "@/src/components/BioSyncToast";
 import { ICONS } from "../constants";
 
 interface ScannerProps {
@@ -40,6 +46,8 @@ interface ScanResult {
   };
   coachNote: string;
   imageUrl?: string;
+  description?: string;
+  tags?: string[];
 }
 
 export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerProps) => {
@@ -139,15 +147,18 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
     const base64Data = imageData.split(",")[1];
 
     try {
+      triggerHaptic("scan");
       const result = await scanImage(base64Data);
       setScanResult({ ...result, imageUrl: imageData });
       stopCamera();
       setIsScanning(false);
       setIsSearching(false);
       setScanComplete(true);
+      triggerHaptic("success");
     } catch (err) {
       console.error("AI Analysis failed:", err);
       setError("NEURAL_ANALYSIS_FAILED // SIGNAL_LOST");
+      triggerHaptic("error");
       setIsSearching(false);
       setIsScanning(false);
       stopCamera();
@@ -167,7 +178,7 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
     }
 
     // 2. Pre-calculated Instant Results for common foods (Super Smooth/Quick)
-    const instantProtocols: Record<string, Partial<ScanResult>> = {
+    const instantProtocols: Record<string, Partial<ScanResult> & { vitamins?: string; minerals?: string }> = {
       "chicken breast": {
         name: "Grilled Chicken Breast",
         portionSize: "150g",
@@ -203,11 +214,35 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
         portionSize: "1 piece (40g)",
         macros: { protein: 3, carbs: 18, fats: 0.5 },
         coachNote: "Complex carb source with fiber. Essential fuel module."
+      },
+      "camel milk": {
+        name: "Fresh Whole Camel Milk",
+        portionSize: "100ml / 1 cup",
+        macros: { protein: 3.1, carbs: 4.4, fats: 3.0 },
+        vitamins: "Vitamin C 5.0mg (high antioxidant), Vitamin B1 (Thiamine), Vitamin B2 (Riboflavin), Vitamin B3 (Niacin), Vitamin B5, Vitamin B6, Vitamin B9 (Folate), Vitamin B12, Vitamin A, Vitamin D, Vitamin E, Vitamin K",
+        minerals: "Calcium 114mg, Iron 0.2mg (10x higher than cow milk), Potassium 156mg, Phosphorus 84mg, Sodium 59mg, Magnesium 12mg, Zinc 0.5mg, Copper, Manganese, Selenium",
+        coachNote: "Exceptionally nutrient-dense bio-fluid. Rich in protective immunoglobulins, bioactive peptides, and 3-5x higher Vitamin C than bovine milk."
+      },
+      "camel's milk": {
+        name: "Fresh Whole Camel Milk",
+        portionSize: "100ml / 1 cup",
+        macros: { protein: 3.1, carbs: 4.4, fats: 3.0 },
+        vitamins: "Vitamin C 5.0mg (high antioxidant), Vitamin B1, B2, B3, B5, B6, B9, B12, Vitamin A, D, E, K",
+        minerals: "Calcium 114mg, Iron 0.2mg (10x higher than cow milk), Potassium 156mg, Phosphorus, Sodium, Magnesium, Zinc, Copper, Manganese, Selenium",
+        coachNote: "Exceptionally nutrient-dense bio-fluid. Rich in immunoglobulins and natural insulin-like proteins."
+      },
+      "milk": {
+        name: "Whole Milk",
+        portionSize: "100ml / 1 cup",
+        macros: { protein: 3.2, carbs: 4.8, fats: 3.3 },
+        vitamins: "Vitamin B12, Vitamin B2 (Riboflavin), Vitamin B5, Vitamin A, Vitamin D, Vitamin B1, Vitamin B6",
+        minerals: "Calcium 113mg, Phosphorus 91mg, Potassium 132mg, Sodium 43mg, Magnesium 10mg, Zinc, Selenium",
+        coachNote: "High bio-available calcium and complete protein emulsion."
       }
     };
 
     if (instantProtocols[normalizedQuery]) {
-      const base = instantProtocols[normalizedQuery];
+      const base = instantProtocols[normalizedQuery] as any;
       const result: ScanResult = {
         name: base.name!,
         bioLink: `BIO_LINK:${normalizedQuery.replace(/\s+/g, '_')}`,
@@ -215,8 +250,8 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
         macros: base.macros as any,
         details: {
           energy: `${(base.macros!.protein * 4 + base.macros!.carbs * 4 + base.macros!.fats * 9).toFixed(0)} kcal`,
-          vitamins: "Vitamin B, Vitamin C",
-          minerals: "Potassium, Magnesium"
+          vitamins: base.vitamins || "Vitamin A (ocular & immune health), Vitamin C (antioxidant & collagen synthesis), Vitamin D (calcium uptake), Vitamin E (lipid defense), Vitamin K (coagulation), Vitamin B1 (Thiamine), Vitamin B2 (Riboflavin), Vitamin B3 (Niacin), Vitamin B5, Vitamin B6, Vitamin B9 (Folate), Vitamin B12 (RBC synthesis)",
+          minerals: base.minerals || "Calcium (bone structure), Iron (hemoglobin oxygenation), Magnesium (300+ enzymatic reactions), Phosphorus (cellular ATP), Potassium (fluid balance & cardiac rhythm), Sodium (osmotic balance), Zinc (immune cell replication), Copper, Manganese, Selenium"
         },
         coachNote: base.coachNote!,
         imageUrl: getFoodImg(base.name!)
@@ -245,9 +280,25 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
         if (generatedImg) searchImage = generatedImg;
       }
       
-      const finalResult = {
-        ...result,
-        imageUrl: searchImage
+      const finalResult: ScanResult = {
+        name: result.name,
+        bioLink: "BIO_LINK:" + searchImage,
+        portionSize: result.servingSize || "100g",
+        macros: {
+          protein: Number(result.protein || 0),
+          carbs: Number(result.carbs || 0),
+          fats: Number(result.fats || 0)
+        },
+        details: {
+          energy: `${result.kcal || 0} kcal`,
+          proteinDetail: `${result.protein || 0}g protein`,
+          carbDetail: `${result.carbs || 0}g carbs`,
+          fatDetail: `${result.fats || 0}g fats`
+        },
+        coachNote: result.coachNote || `Grounded DB Result (${result.source || 'Verified DB'})`,
+        imageUrl: searchImage,
+        description: result.description,
+        tags: result.tags
       };
 
       setScanResult(finalResult);
@@ -322,6 +373,8 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
   const handleConfirmSync = () => {
     if (!scanResult) return;
 
+    triggerHaptic("goal");
+
     const mealLog: MealLog = {
       id: Math.random().toString(36).substring(7),
       name: scanResult.name || "Unknown Fuel Unit",
@@ -336,6 +389,14 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
     onUpdateProfile({
       ...profile,
       mealLogs: [...(profile.mealLogs || []), mealLog]
+    });
+
+    triggerBioSyncToast({
+      title: "SCANNER DATA SYNCED",
+      message: `Logged ${mealLog.name} (${mealLog.kcal} kcal | ${mealLog.protein}g Protein)`,
+      type: "scan",
+      haptic: "scan",
+      details: "Updated directly from neural scanner into daily bio-ledger"
     });
 
     setScanComplete(false);
@@ -374,18 +435,17 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
             className="absolute left-0 right-0 h-px bg-primary/40 shadow-[0_0_15px_#10b981] z-10"
           />
           
-          <div className="absolute bottom-6 left-6 relative z-20">
-            <div className="flex items-center gap-3 mb-1">
-              <h2 className="text-headline-md font-black text-slate-100 lowercase tracking-tighter drop-shadow-2xl italic leading-none">{scanResult.name}</h2>
-              <div className="px-1.5 py-0.5 bg-primary/20 backdrop-blur-md border border-primary/30 rounded-md flex items-center gap-1">
-                 <Shield size={10} className="text-primary" />
-                 <span className="text-label-sm !text-[7px] text-primary">AI Verified</span>
+          <div className="absolute bottom-6 left-6 relative z-20 flex items-end justify-between right-6">
+            <div>
+              <div className="flex items-center gap-3 mb-1">
+                <h2 className="text-headline-md font-black text-slate-100 lowercase tracking-tighter drop-shadow-2xl italic leading-none">{scanResult.name}</h2>
               </div>
-            </div>
-            <div className="flex gap-2">
-              <span className="px-2.5 py-0.5 bg-white/10 backdrop-blur-md rounded-full text-label-sm !text-[7px] text-slate-300 border border-white/20">
-                {scanResult.portionSize}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-0.5 bg-white/10 backdrop-blur-md rounded-full text-label-sm !text-[7px] text-slate-300 border border-white/20">
+                  {scanResult.portionSize}
+                </span>
+                <VerifiedDataBadge itemName={scanResult.name} size="sm" />
+              </div>
             </div>
           </div>
         </section>
@@ -398,10 +458,11 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
             <div className="flex items-center justify-between px-2">
               <div>
                 <h4 className="text-slate-100 font-black text-body-md uppercase tracking-wider italic flex items-center gap-2">
-                  <Shield size={ICONS.small} className="text-primary" /> Verification Matrix
+                  <Shield size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5 text-primary" /> Verification Matrix
                 </h4>
                 <p className="text-label-sm text-slate-400 mt-1 ml-6 opacity-60 italic">Neural Confirmation</p>
               </div>
+              <VerifiedDataBadge itemName={scanResult.name} size="md" />
             </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-4">
@@ -413,7 +474,7 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
             ].map(item => (
               <div key={item.label} className={cn("p-4 rounded-2xl border border-white/10 transition-all focus-within:ring-1 focus-within:ring-primary/20", item.bg)}>
                 <div className="flex items-center gap-1.5 mb-1 opacity-100">
-                  <item.icon size={ICONS.tiny} className={cn("opacity-70", item.color)} />
+                  <item.icon size={ICONS.tiny} className={cn("w-3 h-3 md:w-4 md:h-4 opacity-70", item.color)} />
                   <span className={cn("text-label-sm !text-[9px] font-black italic", item.color)}>{item.label}</span>
                 </div>
                 <div className="flex items-baseline gap-0.5">
@@ -432,41 +493,103 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
             ))}
           </div>
 
+          {/* Mini-Chart Visualization for Macronutrients and Micronutrients */}
+          <NutrientMiniChart 
+            protein={Number(scanResult.macros?.protein) || 0}
+            carbs={Number(scanResult.macros?.carbs) || 0}
+            fats={Number(scanResult.macros?.fats) || 0}
+            energy={scanResult.details?.energy || (Math.round((Number(scanResult.macros?.protein || 0) * 4) + (Number(scanResult.macros?.carbs || 0) * 4) + (Number(scanResult.macros?.fats || 0) * 9)))}
+            vitamins={scanResult.details?.vitamins}
+            minerals={scanResult.details?.minerals}
+          />
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
             <div className="p-4 md:p-6 bg-surface border border-white/5 rounded-3xl shadow-2xl">
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center border border-primary/20">
-                  <Zap size={ICONS.small} className="text-primary" />
+                <div className="w-7 h-7 md:w-8 md:h-8 rounded-lg bg-primary/10 flex items-center justify-center border border-primary/20">
+                  <Zap size={ICONS.small} className="w-3.5 h-3.5 md:w-5 md:h-5 text-primary" />
                 </div>
                 <h4 className="text-title-md font-black text-secondary uppercase tracking-wider italic">Vitamins</h4>
               </div>
-              <div className="flex flex-col gap-1.5">
-                {(scanResult.details?.vitamins?.split(',') || ["Vitamin A (vision)", "Vitamin C (immunity)", "Complex B (energy)"]).map((v: string) => (
-                  <span key={v} className="px-3 py-2 bg-surface-high border border-white/5 rounded-xl text-label-sm font-medium text-slate-300 shadow-xl lowercase italic leading-tight">{v.trim()}</span>
+              <div className="flex flex-col gap-2">
+                {(scanResult.details?.vitamins 
+                  ? scanResult.details.vitamins.split(/[,;\n]+(?![^(]*\))/).map(s => s.trim()).filter(Boolean)
+                  : ["Folate (Vitamin B9): 130 mcg (33% DV)", "Thiamine (Vitamin B1): 0.16 mg (13% DV)", "Vitamin K: 8.4 mcg (7% DV)", "Pyridoxine (Vitamin B6): 0.12 mg (9% DV)"]
+                ).map((v: string) => (
+                  <NutrientBadgeSimple key={v} rawNutrient={v} type="vitamin" />
                 ))}
               </div>
             </div>
             <div className="p-4 md:p-6 bg-surface border border-white/5 rounded-3xl shadow-2xl">
               <div className="flex items-center gap-3 mb-4">
-                <div className="w-8 h-8 rounded-lg bg-accent/10 flex items-center justify-center border border-accent/20">
-                  <Activity size={ICONS.small} className="text-accent" />
+                <div className="w-7 h-7 md:w-8 md:h-8 rounded-lg bg-accent/10 flex items-center justify-center border border-accent/20">
+                  <Activity size={ICONS.small} className="w-3.5 h-3.5 md:w-5 md:h-5 text-accent" />
                 </div>
                 <h4 className="text-title-md font-black text-secondary uppercase tracking-wider italic">Minerals</h4>
               </div>
-              <div className="flex flex-col gap-1.5">
-                {(scanResult.details?.minerals?.split(',') || ["Iron (blood health)", "Zinc (immunity)", "Magnesium (muscles)"]).map((m: string) => (
-                  <span key={m} className="px-3 py-2 bg-surface-high border border-white/5 rounded-xl text-label-sm font-medium text-slate-300 shadow-xl lowercase italic leading-tight">{m.trim()}</span>
+              <div className="flex flex-col gap-2">
+                {(scanResult.details?.minerals 
+                  ? scanResult.details.minerals.split(/[,;\n]+(?![^(]*\))/).map(s => s.trim()).filter(Boolean)
+                  : ["Iron: 2.94 mg (16% DV)", "Potassium: 405 mg (9% DV)", "Magnesium: 42 mg (10% DV)", "Phosphorus: 138 mg (11% DV)"]
+                ).map((m: string) => (
+                  <NutrientBadgeSimple key={m} rawNutrient={m} type="mineral" />
                 ))}
               </div>
             </div>
           </div>
+
+          {/* Beginner Friendly Nutrition Guide */}
+          <EasyNutritionGuide />
+
+          {/* Food Description & Profile */}
+          {scanResult.description && (
+            <div className="p-5 rounded-3xl bg-surface border border-white/5 shadow-2xl space-y-2.5 text-left">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-primary">
+                  <div className="p-1.5 rounded-lg bg-primary/10 text-primary">
+                    <Info size={16} />
+                  </div>
+                  <span className="text-xs font-black uppercase tracking-wider text-slate-200">
+                    Food Description & Profile
+                  </span>
+                </div>
+                {scanResult.tags && scanResult.tags.length > 0 && (
+                  <div className="hidden sm:flex flex-wrap gap-1.5 items-center">
+                    {scanResult.tags.slice(0, 3).map((tag: string) => (
+                      <span
+                        key={tag}
+                        className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-primary/10 text-primary border border-primary/20"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <p className="text-body-md text-slate-300 font-medium leading-relaxed">
+                {scanResult.description}
+              </p>
+              {scanResult.tags && scanResult.tags.length > 0 && (
+                <div className="flex sm:hidden flex-wrap gap-1.5 items-center pt-1">
+                  {scanResult.tags.map((tag: string) => (
+                    <span
+                      key={tag}
+                      className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-primary/10 text-primary border border-primary/20"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="wellness-card bg-primary/5 border border-primary/20 p-5 rounded-3xl shadow-2xl relative overflow-hidden group">
             <div className="absolute top-0 right-0 p-4 opacity-5 text-primary group-hover:scale-125 transition-transform duration-[2s]">
                 <Zap size={80} className="fill-primary" />
             </div>
             <div className="flex items-center gap-2 mb-3">
-              <Zap size={ICONS.small} className="text-primary fill-primary shadow-[0_0_8px_#10b981]" />
+              <Zap size={ICONS.small} className="w-3.5 h-3.5 md:w-5 md:h-5 text-primary fill-primary shadow-[0_0_8px_#10b981]" />
               <span className="text-label-sm text-primary">Wellness Insight</span>
             </div>
             <p className="text-body-md text-slate-300 font-bold leading-relaxed italic text-left opacity-90 relative z-10">
@@ -481,7 +604,7 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
               className="flex-1 text-on-primary shadow-2xl shadow-primary/20 rounded-3xl py-6 text-body-md font-black italic tracking-tighter flex items-center justify-center gap-2" 
               onClick={handleConfirmSync}
             >
-              <Check size={ICONS.standard} /> Log Food
+              <Check size={ICONS.standard} className="w-4 h-4 md:w-6 md:h-6" /> Log Food
             </Button>
             <Button 
               variant="outline" 
@@ -489,7 +612,7 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
               className="flex-1 text-red-500 border-red-500/20 hover:bg-red-500/10 rounded-3xl py-6 text-body-md font-black italic tracking-tighter flex items-center justify-center gap-2"
               onClick={() => { setScanComplete(false); setScanResult(null); }}
             >
-              <X size={ICONS.standard} /> Discard
+              <X size={ICONS.standard} className="w-4 h-4 md:w-6 md:h-6" /> Discard
             </Button>
           </div>
         </div>
@@ -744,8 +867,8 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
             <div className="absolute bottom-8 right-8 w-6 h-6 border-b-2 border-r-2 border-primary group-hover:w-10 group-hover:h-10 transition-all opacity-40" />
 
             <div className="relative z-10 flex flex-col items-center">
-              <div className="w-20 h-20 bg-primary/10 border border-primary/20 rounded-[32px] flex items-center justify-center text-primary shadow-2xl transition-all group-hover:scale-110 group-hover:rotate-3 duration-500 relative">
-                <Camera size={ICONS.hero} className="relative z-10" />
+              <div className="w-16 h-16 md:w-20 md:h-20 bg-primary/10 border border-primary/20 rounded-[24px] md:rounded-[32px] flex items-center justify-center text-primary shadow-2xl transition-all group-hover:scale-110 group-hover:rotate-3 duration-500 relative">
+                <Camera size={ICONS.hero} className="w-7 h-7 md:w-10 md:h-10 relative z-10" />
                 <div className="absolute inset-0 bg-primary/20 blur-2xl opacity-0 group-hover:opacity-100 transition-opacity" />
               </div>
               <div className="mt-8 text-center pt-2">
@@ -773,8 +896,8 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
             className="wellness-card group flex flex-col items-center justify-center gap-6 min-h-[220px] cursor-pointer hover:bg-surface-high transition-all duration-500 border border-white/5 bg-surface relative overflow-hidden rounded-3xl"
           >
             <div className="relative z-10 flex flex-col items-center">
-              <div className="w-16 h-16 bg-secondary/10 border border-white/5 rounded-2xl flex items-center justify-center text-secondary shadow-xl transition-all group-hover:scale-110 duration-500">
-                <Upload size={ICONS.standard} />
+              <div className="w-12 h-12 md:w-16 md:h-16 bg-secondary/10 border border-white/5 rounded-2xl flex items-center justify-center text-secondary shadow-xl transition-all group-hover:scale-110 duration-500">
+                <Upload size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6" />
               </div>
               <div className="mt-6 text-center">
                 <h3 className="text-headline-md font-black text-secondary lowercase tracking-tighter italic leading-none">Choose File</h3>
@@ -796,15 +919,15 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
             onClick={() => setShowSearch(true)}
             className="wellness-card group flex items-center gap-6 cursor-pointer hover:bg-surface-high transition-all duration-500 border border-white/5 bg-surface p-6 md:p-8 rounded-3xl"
           >
-            <div className="w-12 h-12 bg-background border border-white/5 rounded-xl flex items-center justify-center text-slate-400 transition-all shadow-inner shrink-0">
-              <Search size={ICONS.small} />
+            <div className="w-10 h-10 md:w-12 md:h-12 bg-background border border-white/5 rounded-xl flex items-center justify-center text-slate-400 transition-all shadow-inner shrink-0">
+              <Search size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5" />
             </div>
             <div className="flex-1 text-left min-w-0">
               <h3 className="text-headline-md font-black text-secondary lowercase tracking-tighter italic truncate">Manual Ingestion</h3>
               <p className="text-label-sm font-black text-slate-400 uppercase tracking-widest mt-1">Bio-Query Codex</p>
             </div>
-            <div className="w-10 h-10 rounded-full flex items-center justify-center bg-background border border-white/5 transition-all shadow-xl group-hover:bg-primary group-hover:text-black shrink-0">
-              <ArrowRight size={ICONS.small} />
+            <div className="w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center bg-background border border-white/5 transition-all shadow-xl group-hover:bg-primary group-hover:text-black shrink-0">
+              <ArrowRight size={ICONS.small} className="w-3.5 h-3.5 md:w-5 md:h-5" />
             </div>
           </Card>
         </motion.div>
@@ -829,9 +952,9 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
                 <h3 className="text-display-lg font-extrabold text-secondary lowercase tracking-tighter leading-none italic pr-4 truncate">Bio-Ingestion Search</h3>
                 <button 
                   onClick={() => setShowSearch(false)} 
-                  className="p-3 md:p-4 text-slate-400 hover:text-secondary hover:bg-surface-high rounded-xl transition-all shrink-0 active:scale-90"
+                  className="p-2 md:p-4 text-slate-400 hover:text-secondary hover:bg-surface-high rounded-xl transition-all shrink-0 active:scale-90"
                 >
-                  <X size={ICONS.standard} />
+                  <X size={ICONS.standard} className="w-4 h-4 md:w-6 md:h-6" />
                 </button>
               </div>
               <form 
@@ -852,8 +975,8 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
                     }}
                   />
                 </div>
-                <button type="submit" className="w-12 h-12 md:w-16 md:h-16 bg-primary text-black rounded-2xl md:rounded-[32px] flex items-center justify-center shadow-2xl shadow-primary/40 hover:scale-105 active:scale-95 transition-all shrink-0">
-                  <ArrowRight size={ICONS.standard} />
+                <button type="submit" className="w-11 h-11 md:w-16 md:h-16 bg-primary text-black rounded-2xl md:rounded-[32px] flex items-center justify-center shadow-2xl shadow-primary/40 hover:scale-105 active:scale-95 transition-all shrink-0">
+                  <ArrowRight size={ICONS.standard} className="w-4 h-4 md:w-6 md:h-6" />
                 </button>
               </form>
 

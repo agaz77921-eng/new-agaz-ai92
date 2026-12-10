@@ -82,6 +82,16 @@ service cloud.firestore {
              (!data.keys().hasAny(['image']) || (data.image is string && data.image.size() <= 1000));
     }
 
+    function isValidChatSession(data) {
+      return data.keys().hasAll(['id', 'title', 'createdAt', 'updatedAt', 'messages']) &&
+             data.keys().size() <= 6 &&
+             data.id is string && isValidId(data.id) &&
+             data.title is string && data.title.size() <= 300 &&
+             data.createdAt is string &&
+             data.updatedAt is string &&
+             data.messages is list && data.messages.size() <= 200;
+    }
+
     match /users/{userId} {
       // Pillar 3: Path Variable Hardening
       allow get: if isOwner(userId) && isValidId(userId);
@@ -112,6 +122,12 @@ service cloud.firestore {
         allow get, list: if isOwner(userId) && isValidId(userId);
         allow create: if isOwner(userId) && isValidId(userId) && isValidId(workoutId) && isValidWorkout(incoming());
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(workoutId);
+      }
+
+      match /chatSessions/{sessionId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow create, update: if isOwner(userId) && isValidId(userId) && isValidId(sessionId) && isValidChatSession(incoming());
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(sessionId);
       }
     }
   }

@@ -125,7 +125,7 @@ export const Subscription = ({ onBack, onComplete, currentProfile }: Subscriptio
             animate={{ opacity: 1, y: 0 }}
             className="inline-flex items-center gap-2 px-4 py-1.5 bg-surface-high border border-white/5 rounded-full mb-4"
           >
-            <Shield size={ICONS.tiny} className="text-primary" />
+            <Shield size={ICONS.tiny} className="w-3 h-3 md:w-4 md:h-4 text-primary" />
             <span className="text-label-sm !text-[8px] font-black uppercase tracking-[0.3em] text-primary italic">Secure Payment Gateway</span>
           </motion.div>
           <h1 className="text-display-lg font-black text-secondary tracking-tighter italic lowercase leading-none">

@@ -34,7 +34,7 @@ export const Login = () => {
               onClick={signInWithGoogle}
             >
               <div className="bg-white/20 p-2 rounded-[14px]">
-                <LogIn size={ICONS.standard} className="text-white" />
+                <LogIn size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6 text-white" />
               </div>
               <span className="font-extrabold lowercase text-headline-md tracking-tighter">continue with google</span>
             </Button>

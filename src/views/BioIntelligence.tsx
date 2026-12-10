@@ -295,7 +295,7 @@ export const BioIntelligence: React.FC<BioIntelligenceProps> = ({ profile, onUpd
         className="text-center"
       >
         <div className="inline-flex items-center gap-3 px-6 py-2 bg-primary/10 border border-primary/20 rounded-full mb-6">
-          <Dna size={ICONS.small} className="text-primary animate-pulse" />
+          <Dna size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5 text-primary animate-pulse" />
           <span className="text-label-sm !text-[10px] font-black text-primary uppercase tracking-[0.4em] italic">Genetic Matrix Analysis</span>
         </div>
         <h1 className="text-display-lg font-black text-secondary lowercase tracking-tighter leading-[0.85] mb-6 italic">
@@ -343,8 +343,8 @@ export const BioIntelligence: React.FC<BioIntelligenceProps> = ({ profile, onUpd
       <div className="relative group">
         <div className="absolute inset-0 bg-primary/20 blur-[100px] opacity-0 group-focus-within:opacity-30 transition-opacity" />
         <div className="relative bg-white rounded-[48px] border border-white/10 p-4 transition-all focus-within:ring-8 focus-within:ring-primary/5">
-          <div className="flex items-center gap-6 px-4">
-            <Search size={ICONS.standard} className="text-slate-200" />
+          <div className="flex items-center gap-4 md:gap-6 px-3 md:px-4">
+            <Search size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6 text-slate-200" />
             <input 
               className="w-full bg-transparent text-headline-md font-black text-secondary placeholder:text-slate-200 outline-none lowercase italic"
               placeholder="query nutrient or food source..."

@@ -9,6 +9,7 @@ import { Dumbbell, Activity, Timer, Flame, CheckCircle2, Info, ChevronRight, X, 
 import { ResponsiveImage } from "@/src/components/ResponsiveImage";
 import { SuccessFeedback } from "@/src/components/SuccessFeedback";
 import { AppScaffold } from "../components/AppScaffold";
+import { triggerHaptic } from "@/src/lib/haptics";
 import { ICONS } from "../constants";
 
 interface ExercisesProps {
@@ -68,6 +69,8 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
 
   const handleLogWorkout = () => {
     if (!activeExercise) return;
+
+    triggerHaptic("goal");
 
     const newWorkout: Workout = {
       id: Math.random().toString(36).substring(7),

@@ -2,24 +2,24 @@
 @import "tailwindcss";
 
 @theme {
-  --color-primary: #10B981; /* Precise Performance Green */
-  --color-on-primary: #000000;
+  --color-primary: var(--theme-primary);
+  --color-on-primary: var(--theme-on-primary);
   
-  --color-secondary: #3B82F6; /* Strategic Science Blue */
-  --color-on-secondary: #FFFFFF;
+  --color-secondary: var(--theme-secondary);
+  --color-on-secondary: var(--theme-on-secondary);
   
-  --color-accent: #F59E0B; /* Bio-Kinetic Orange/Yellow */
-  --color-on-accent: #000000;
+  --color-accent: var(--theme-accent);
+  --color-on-accent: var(--theme-on-accent);
   
-  --color-background: #0A0C10; /* Tactical Deep Slate */
-  --color-on-background: #F8FAFC;
+  --color-background: var(--theme-background);
+  --color-on-background: var(--theme-on-background);
   
-  --color-surface: #11141B; /* Lab Surface */
-  --color-surface-high: #1E293B; /* Active Registry */
-  --color-surface-highest: #334155; /* Interactive Focus */
+  --color-surface: var(--theme-surface);
+  --color-surface-high: var(--theme-surface-high);
+  --color-surface-highest: var(--theme-surface-highest);
   
-  --color-outline: #1E293B;
-  --color-outline-variant: #334155;
+  --color-outline: var(--theme-outline);
+  --color-outline-variant: var(--theme-outline-variant);
   --color-error: #FF003C; /* Radioactive Red */
 
   --font-headline: "Outfit", sans-serif;
@@ -32,16 +32,77 @@
   --radius-sm: 12px;
 }
 
+:root {
+  --theme-primary: #10B981; /* Precise Performance Green */
+  --theme-on-primary: #000000;
+  
+  --theme-secondary: #3B82F6; /* Strategic Science Blue */
+  --theme-on-secondary: #FFFFFF;
+  
+  --theme-accent: #F59E0B; /* Bio-Kinetic Orange/Yellow */
+  --theme-on-accent: #000000;
+  
+  --theme-background: #0A0C10; /* Tactical Deep Slate */
+  --theme-on-background: #F8FAFC;
+  
+  --theme-surface: #11141B; /* Lab Surface */
+  --theme-surface-high: #1E293B; /* Active Registry */
+  --theme-surface-highest: #334155; /* Interactive Focus */
+  
+  --theme-outline: #1E293B;
+  --theme-outline-variant: #334155;
+
+  --theme-glow-primary: rgba(16, 185, 129, 0.4);
+  --theme-glow-secondary: rgba(59, 130, 246, 0.4);
+  --theme-glow-accent: rgba(245, 158, 11, 0.4);
+
+  --mesh-c1: rgba(16, 185, 129, 0.08);
+  --mesh-c2: rgba(59, 130, 246, 0.08);
+  --mesh-c3: rgba(245, 158, 11, 0.03);
+  --header-line: rgba(16, 185, 129, 0.3);
+}
+
+[data-theme="kinetic"], html.theme-kinetic {
+  --theme-primary: #00F5D4; /* Kinetic Hyper Cyan / Electric Mint */
+  --theme-on-primary: #000000;
+  
+  --theme-secondary: #FF007F; /* High-Contrast Kinetic Magenta / Radiant Rose */
+  --theme-on-secondary: #FFFFFF;
+  
+  --theme-accent: #FFE600; /* High-Voltage Kinetic Solar Volt */
+  --theme-on-accent: #000000;
+  
+  --theme-background: #05070C; /* Tactical Void Black */
+  --theme-on-background: #FFFFFF;
+  
+  --theme-surface: #0D111A; /* High-Contrast Kinetic Surface */
+  --theme-surface-high: #161F2E; /* Elevated Kinetic Chamber */
+  --theme-surface-highest: #25334A; /* Focused Kinetic Matrix */
+  
+  --theme-outline: #182334;
+  --theme-outline-variant: #263650;
+
+  --theme-glow-primary: rgba(0, 245, 212, 0.5);
+  --theme-glow-secondary: rgba(255, 0, 127, 0.5);
+  --theme-glow-accent: rgba(255, 230, 0, 0.5);
+
+  --mesh-c1: rgba(0, 245, 212, 0.12);
+  --mesh-c2: rgba(255, 0, 127, 0.1);
+  --mesh-c3: rgba(255, 230, 0, 0.05);
+  --header-line: rgba(0, 245, 212, 0.4);
+}
+
 @layer base {
   body {
     @apply bg-background text-on-background font-body antialiased;
     letter-spacing: -0.015em;
     background-image: 
-      radial-gradient(at 0% 0%, rgba(16, 185, 129, 0.08) 0px, transparent 50%),
-      radial-gradient(at 100% 0%, rgba(59, 130, 246, 0.08) 0px, transparent 50%),
-      radial-gradient(at 50% 50%, rgba(245, 158, 11, 0.03) 0px, transparent 100%);
+      radial-gradient(at 0% 0%, var(--mesh-c1) 0px, transparent 50%),
+      radial-gradient(at 100% 0%, var(--mesh-c2) 0px, transparent 50%),
+      radial-gradient(at 50% 50%, var(--mesh-c3) 0px, transparent 100%);
     background-attachment: fixed;
     position: relative;
+    transition: background-color 0.3s ease, color 0.3s ease;
   }
 
   /* Custom Professional Scrollbar */
@@ -62,8 +123,9 @@
     left: 0;
     right: 0;
     height: 1px;
-    background: linear-gradient(90deg, transparent, rgba(16, 185, 129, 0.3), transparent);
+    background: linear-gradient(90deg, transparent, var(--header-line), transparent);
     z-index: 100;
+    transition: background 0.3s ease;
   }
 
   body::before {
