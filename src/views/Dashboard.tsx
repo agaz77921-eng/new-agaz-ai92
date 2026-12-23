@@ -2,19 +2,41 @@ import React, { useState } from "react";
 import { UserProfile } from "@/src/types";
 import { Card } from "@/src/components/Card";
 import { Button } from "@/src/components/Button";
-import { Activity, Flame, Dumbbell, Clock, Sprout, Bot, Crown, ArrowRight, Camera, Utensils, Dna, Shield, Zap, Brain } from "lucide-react";
-import { IMAGES, ICONS } from "@/src/constants";
+import {
+  Activity,
+  Flame,
+  Clock,
+  Sprout,
+  Crown,
+  ArrowRight,
+  Camera,
+  Utensils,
+  Dna,
+  Shield,
+  Zap,
+  Brain,
+  Footprints,
+  Dumbbell,
+  Search,
+} from "lucide-react";
+import { ICONS } from "@/src/constants";
 import { AICoach } from "@/src/components/AICoach";
 import { ResponsiveImage } from "@/src/components/ResponsiveImage";
 import { CircularMacronutrients } from "@/src/components/CircularMacronutrients";
 import { motion, AnimatePresence } from "motion/react";
 import { cn } from "@/src/lib/utils";
 import { AppScaffold } from "@/src/components/AppScaffold";
+import { DEMO_TRAINING_SESSIONS } from "@/src/data/demoProfile";
+import { getRemainingKcal, getTodayEatenTotals, getTodayMealLogs } from "@/src/lib/nutritionCalc";
 
-const Tooltip = ({ children, content }: { children: React.ReactNode, content: string }) => {
+const Tooltip = ({ children, content }: { children: React.ReactNode; content: string }) => {
   const [isVisible, setIsVisible] = useState(false);
   return (
-    <div className="relative inline-block" onMouseEnter={() => setIsVisible(true)} onMouseLeave={() => setIsVisible(false)}>
+    <div
+      className="relative inline-block w-full"
+      onMouseEnter={() => setIsVisible(true)}
+      onMouseLeave={() => setIsVisible(false)}
+    >
       {children}
       <AnimatePresence>
         {isVisible && (
@@ -24,7 +46,9 @@ const Tooltip = ({ children, content }: { children: React.ReactNode, content: st
             exit={{ opacity: 0, y: 10, scale: 0.95, x: "-50%" }}
             className="absolute bottom-full left-1/2 mb-3 px-4 py-2 bg-surface-high border border-white/10 rounded-2xl shadow-2xl z-[100] w-56 text-center pointer-events-none backdrop-blur-xl"
           >
-            <p className="text-[10px] font-black text-slate-300 lowercase italic leading-relaxed tracking-tight">{content}</p>
+            <p className="text-[10px] font-black text-slate-300 lowercase italic leading-relaxed tracking-tight">
+              {content}
+            </p>
             <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-1 w-2 h-2 bg-surface-high border-r border-b border-white/10 rotate-45" />
           </motion.div>
         )}
@@ -35,37 +59,83 @@ const Tooltip = ({ children, content }: { children: React.ReactNode, content: st
 
 interface DashboardProps {
   profile: UserProfile;
+  demoMode?: boolean;
+  onUpdateProfile?: (p: UserProfile) => void;
   onOpenSubscription?: () => void;
+  onQuickFoodSearch?: (query: string) => void;
 }
 
-export const Dashboard = ({ profile, onOpenSubscription }: DashboardProps) => {
+const ONE_TAP_MEAL_EXAMPLES = [
+  "2 roti + daal",
+  "Chai + paratha",
+  "1 plate chicken biryani",
+];
+
+export const Dashboard = ({
+  profile,
+  demoMode = false,
+  onUpdateProfile,
+  onOpenSubscription,
+  onQuickFoodSearch,
+}: DashboardProps) => {
   const [isCoachOpen, setIsCoachOpen] = useState(false);
-  const perf = profile.performance || { steps: 8432, caloriesBurned: 1120, streak: 14 };
+  const [showStepInput, setShowStepInput] = useState(false);
+  const [stepsInput, setStepsInput] = useState<string>("");
+
+  const isDemoActive = Boolean(demoMode || profile.isDemo);
+  const perf = profile.performance || { steps: 0, caloriesBurned: 0, streak: 0 };
+
+  const todayLogs = getTodayMealLogs(profile.mealLogs);
+  const todayEaten = getTodayEatenTotals(profile.mealLogs);
+  const targetKcal = profile.dailyGoals.kcal;
+  const remainingKcal = getRemainingKcal(targetKcal, todayEaten.kcal);
+  const kcalPct = targetKcal > 0 ? Math.min(100, Math.round((todayEaten.kcal / targetKcal) * 100)) : 0;
+
+  const ringRadius = 46;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference - (kcalPct / 100) * ringCircumference;
+
+  const hasMealsToday = todayLogs.length > 0;
+  const hasAnyMealsEver = (profile.mealLogs || []).length > 0;
+  const hasActivity = isDemoActive || perf.steps > 0 || (profile.workouts || []).length > 0 || Boolean(profile.stepsConnected);
+
+  const handleSaveSteps = () => {
+    const parsed = Math.max(0, parseInt(stepsInput, 10) || 0);
+    if (onUpdateProfile) {
+      onUpdateProfile({
+        ...profile,
+        stepsConnected: true,
+        performance: {
+          ...perf,
+          steps: parsed,
+        },
+      });
+    }
+    setShowStepInput(false);
+  };
+
+  const triggerExampleSearch = (query: string) => {
+    if (onQuickFoodSearch) {
+      onQuickFoodSearch(query);
+    } else {
+      window.dispatchEvent(new CustomEvent("trigger-food-search", { detail: query }));
+    }
+  };
 
   return (
     <AppScaffold className="pb-40 relative">
       {/* Dynamic Background Mesh & Bio-Motifs */}
       <div className="fixed inset-0 -z-20 overflow-hidden pointer-events-none">
         <div className="absolute inset-0 opacity-[0.12] transition-opacity duration-1000">
-           <img 
-            src="https://images.unsplash.com/photo-1517836357463-d25dfeac3438?q=80&w=2000&auto=format&fit=crop" 
-            className="w-full h-full object-cover brightness-[0.5]" 
-            alt="dashboard-bg" 
+          <img
+            src="https://images.unsplash.com/photo-1517836357463-d25dfeac3438?q=80&w=2000&auto=format&fit=crop"
+            className="w-full h-full object-cover brightness-[0.5]"
+            alt="dashboard-bg"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
         </div>
-        
         <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-primary/15 blur-[120px] rounded-full animate-pulse" />
         <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-secondary/15 blur-[120px] rounded-full" />
-        
-        {/* Subtle Nutri-Scan Icons */}
-        <div className="absolute top-[20%] right-[10%] opacity-[0.04] text-primary rotate-12">
-          <Camera size={260} className="md:w-64 md:h-64 h-24 w-24" />
-        </div>
-        <div className="absolute bottom-[15%] left-[5%] opacity-[0.04] text-secondary -rotate-12">
-          <Utensils size={320} className="md:w-80 md:h-80 h-32 w-32" />
-        </div>
-        
         <svg className="absolute inset-0 w-full h-full opacity-[0.08]" xmlns="http://www.w3.org/2000/svg">
           <defs>
             <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
@@ -77,388 +147,480 @@ export const Dashboard = ({ profile, onOpenSubscription }: DashboardProps) => {
         </svg>
       </div>
 
-      {/* Welcome Header */}
-      <motion.div 
-        initial={{ opacity: 0, y: 30 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: "-100px" }}
-        transition={{ duration: 0.8, ease: "easeOut" }}
-        className="flex flex-col md:flex-row md:items-end justify-between gap-6 mt-2 mb-10 text-center md:text-left"
+      {/* Welcome Header & Daily Calorie Ring */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5 }}
+        className="flex flex-col md:flex-row md:items-center justify-between gap-6 mt-2 mb-8 text-center md:text-left"
       >
-        <div className="space-y-2 min-w-0">
-          <motion.h1 
-            initial={{ opacity: 0, x: -10 }}
-            whileInView={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.2, duration: 0.8 }}
-            className="text-display-lg font-black text-secondary lowercase tracking-tighter leading-tight italic"
-          >
-            hello, <span className="text-primary italic">{profile.name?.split(" ")[0] || "friend"}</span>
-          </motion.h1>
-          <p className="text-body-md text-slate-200 font-bold lowercase max-w-sm italic">ready to continue your performance journey today?</p>
+        <div className="space-y-1.5 min-w-0">
+          <h1 className="text-[20px] font-semibold text-secondary tracking-tight leading-snug not-italic">
+            Salam <span className="text-primary">{profile.name?.trim() || "Friend"}</span>
+          </h1>
+          <p className="text-[15px] text-slate-300 font-normal max-w-sm not-italic">
+            {hasMealsToday
+              ? `${remainingKcal} kcal remaining for today.`
+              : "Track your meals, macros, and workouts in one place."}
+          </p>
         </div>
-        <div className="flex flex-wrap justify-center md:justify-end gap-2 shrink-0">
-          {[
-            { key: "weight", unit: "kg", color: "text-primary", img: "https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?q=80&w=400&auto=format&fit=crop" },
-            { key: "height", unit: "cm", color: "text-secondary", img: "https://images.unsplash.com/photo-1507398941214-572c25f4b1dc?q=80&w=400&auto=format&fit=crop" },
-            { key: "age", unit: "yrs", color: "text-accent", img: "https://images.unsplash.com/photo-1551836022-d5d88e9218df?q=80&w=400&auto=format&fit=crop" }
-          ].map((item, idx) => (
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.9 }}
-              whileInView={{ opacity: 1, scale: 1 }}
-              viewport={{ once: true }}
-              transition={{ delay: idx * 0.1 + 0.4 }}
-              key={item.key} 
-              className="bg-surface-high px-4 py-3 rounded-2xl shadow-xl border border-white/5 flex flex-col items-center md:items-start min-w-[90px] transition-all hover:bg-surface-highest relative overflow-hidden group"
-            >
-              <div className="absolute inset-0 z-0 opacity-0 group-hover:opacity-10 transition-opacity">
-                 <img src={item.img} className="w-full h-full object-cover scale-150 group-hover:scale-100 transition-transform duration-1000" alt={item.key} />
-              </div>
-              <span className="text-label-sm font-black text-slate-300 uppercase tracking-widest leading-none mb-1 relative z-10">{item.key}</span>
-              <span className={cn("text-title-md font-black lowercase tracking-tight italic relative z-10", item.color)}>
-                {profile[item.key as keyof UserProfile] as any} <span className="text-label-sm text-slate-200 font-bold">{item.unit}</span>
+
+        {/* Single-Source Calorie Ring Summary */}
+        <Card className="p-4 md:p-5 bg-surface-high border border-white/10 rounded-3xl flex items-center gap-5 shrink-0 mx-auto md:mx-0">
+          <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
+            <svg width="112" height="112" className="transform -rotate-90">
+              <circle
+                cx="56"
+                cy="56"
+                r={ringRadius}
+                fill="transparent"
+                stroke="rgba(255,255,255,0.08)"
+                strokeWidth="8"
+              />
+              <circle
+                cx="56"
+                cy="56"
+                r={ringRadius}
+                fill="transparent"
+                stroke="currentColor"
+                className="text-primary transition-all duration-500"
+                strokeWidth="8"
+                strokeDasharray={ringCircumference}
+                strokeDashoffset={ringOffset}
+                strokeLinecap="round"
+              />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span
+                data-testid="home-eaten-kcal"
+                className="text-xl font-black text-white tabular-nums leading-none"
+              >
+                {Math.round(todayEaten.kcal)}
               </span>
-            </motion.div>
-          ))}
-        </div>
+              <span className="text-[10px] font-bold text-slate-400 tabular-nums mt-0.5">
+                of {targetKcal}
+              </span>
+            </div>
+          </div>
+
+          <div className="text-left space-y-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+              Remaining
+            </span>
+            <div
+              data-testid="home-remaining-kcal"
+              className="text-2xl font-black text-primary tabular-nums leading-none"
+            >
+              {remainingKcal} <span className="text-xs font-bold text-slate-300">kcal</span>
+            </div>
+            <div className="text-[11px] font-bold text-slate-400 tabular-nums">
+              Target: {targetKcal} kcal{(profile as any)._fuel ? ((profile as any)._fuel.train ? " · Training day" : " · Rest day") : ""}
+            </div>
+          </div>
+        </Card>
       </motion.div>
 
-      <AICoach 
-        isOpen={isCoachOpen} 
-        onClose={() => setIsCoachOpen(false)} 
-        profile={profile} 
-      />
+      <AICoach isOpen={isCoachOpen} onClose={() => setIsCoachOpen(false)} profile={profile} />
 
-      {/* Pro Activation Prompt */}
+      {/* Empty State: Scan Your First Meal Card (when no meals logged yet today) */}
+      {!hasMealsToday && (
+        <Card className="p-6 md:p-8 bg-surface-high border border-primary/25 rounded-3xl mb-8 space-y-5 shadow-2xl">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+            <div className="space-y-1 text-left">
+              <h2 className="text-[20px] font-semibold text-white tracking-tight not-italic">
+                Scan your first meal
+              </h2>
+              <p className="text-[15px] text-slate-300 not-italic">
+                Snap a photo of your plate or tap a common meal below to calculate calories, macros, and %DV.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="lg"
+              onClick={() => window.dispatchEvent(new CustomEvent("change-view", { detail: "scanner" }))}
+              className="px-6 py-4 rounded-2xl font-semibold flex items-center gap-2 shrink-0 text-[15px] not-italic"
+            >
+              <Camera className="w-5 h-5" />
+              <span>Scan food</span>
+            </Button>
+          </div>
+
+          <div className="space-y-2">
+            <span className="text-[13px] font-medium text-slate-400 block text-left">
+              Try a one-tap example:
+            </span>
+            <div className="flex flex-wrap gap-2.5">
+              {ONE_TAP_MEAL_EXAMPLES.map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  onClick={() => triggerExampleSearch(example)}
+                  className="px-4 py-2.5 rounded-xl bg-background border border-white/10 hover:border-primary/50 hover:bg-primary/10 text-[13px] font-medium text-white transition-all flex items-center gap-2 min-h-[44px]"
+                >
+                  <Search className="w-3.5 h-3.5 text-primary" />
+                  <span>{example}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Your progress card (1-tap access to Progress screen) */}
+      <Card
+        onClick={() => window.dispatchEvent(new CustomEvent("change-view", { detail: "progress" }))}
+        data-testid="home-your-progress"
+        className="p-5 bg-surface-high border border-white/10 hover:border-primary/40 rounded-3xl mb-6 cursor-pointer transition-all"
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div className="space-y-1 text-left">
+            <h2 className="text-[20px] font-semibold text-secondary tracking-tight not-italic">
+              Your progress
+            </h2>
+            <p className="text-[13px] text-slate-400 not-italic">
+              Weight graph, {perf.streak || 0}-day streak, and weekly summary
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-full bg-primary/15 text-primary flex items-center justify-center shrink-0">
+            <ArrowRight className="w-5 h-5" />
+          </div>
+        </div>
+      </Card>
+
+      {/* Upgrade Card */}
       {profile.subscription?.plan !== "PRO" && (
-        <motion.div 
-          initial={{ opacity: 0, y: -20 }}
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mb-10 px-1"
+          className="mb-8 px-1"
         >
-          <Card 
-            onClick={onOpenSubscription}
-            className="p-6 bg-secondary text-white rounded-[32px] border-none shadow-2xl shadow-secondary/20 relative overflow-hidden group cursor-pointer"
+          <Card
+            onClick={() => {
+              if (onOpenSubscription) {
+                onOpenSubscription();
+              } else {
+                window.dispatchEvent(new CustomEvent("change-view", { detail: "subscription" }));
+              }
+            }}
+            className="p-5 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-3xl border-none shadow-2xl shadow-emerald-900/30 relative overflow-hidden group cursor-pointer"
           >
-            <div className="absolute top-0 right-0 w-64 h-64 bg-primary/10 blur-[80px] rounded-full pointer-events-none group-hover:scale-150 transition-transform duration-1000" />
-            <div className="flex items-center justify-between gap-6 relative z-10">
-               <div className="flex items-center gap-5">
-                  <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center border border-white/10">
-                    <Crown className="w-6 h-6 text-primary" />
+            <div className="flex items-center justify-between gap-4 relative z-10">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center border border-white/20 shrink-0">
+                  <Crown className="w-6 h-6 text-white" />
+                </div>
+                <div className="space-y-0.5 min-w-0 text-left">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-[18px] font-semibold text-white leading-snug not-italic">
+                      Upgrade
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full bg-[#FF6B6B] text-white text-[11px] font-bold">
+                      Pro
+                    </span>
                   </div>
-                  <div className="space-y-1">
-                    <h3 className="text-xl font-black italic tracking-tighter uppercase whitespace-pre-line leading-none">Unlock Pro Matrix<br /><span className="text-primary text-[10px] tracking-widest opacity-80 uppercase">Advanced Genetic Protocols</span></h3>
-                    <p className="text-[9px] font-bold opacity-60 lowercase italic">Total bio-synchronization & unlimited advisory.</p>
-                  </div>
-               </div>
-               <div className="hidden md:flex items-center gap-2 px-6 py-3 rounded-xl bg-primary text-black font-black italic text-[10px] tracking-tighter hover:scale-105 transition-all">
-                  Sync Now
-                  <ArrowRight className="w-3 h-3" />
-               </div>
+                  <p className="text-[12px] text-white/75 not-italic">Pro Matrix</p>
+                  <p className="text-[13px] text-white/95 pt-0.5 not-italic">
+                    Lab report reader, unlimited AI scans
+                  </p>
+                </div>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center text-white shrink-0 group-hover:translate-x-1 transition-transform">
+                <ArrowRight className="w-5 h-5" />
+              </div>
             </div>
           </Card>
         </motion.div>
       )}
 
-      {/* Main Stats Grid */}
-      <motion.section 
-        initial={{ opacity: 0, y: 40 }}
+      {/* Activities / Active Training Grid */}
+      <motion.section
+        initial={{ opacity: 0, y: 20 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true }}
-        transition={{ duration: 0.8 }}
-        className="space-y-8"
+        transition={{ duration: 0.6 }}
+        className="space-y-6"
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-xl font-black text-secondary lowercase tracking-tighter italic">active training</h2>
-          <Tooltip content="contiguous day count of successful protocol adherence. sustaining behavioral momentum.">
-            <div className="px-4 py-1.5 bg-primary/10 text-primary text-[9px] font-black rounded-full uppercase tracking-widest shadow-xl border border-primary/20 flex items-center gap-2 italic cursor-help">
-              <span className="w-1.5 h-1.5 bg-primary rounded-full animate-pulse" />
-              {perf.streak} day streak
+          <h2 className="text-[20px] font-semibold text-secondary tracking-tight not-italic">Activities</h2>
+          <div className="px-3.5 py-1 bg-primary/10 text-primary text-[13px] font-semibold rounded-full border border-primary/20 tabular-nums">
+            {perf.streak} day streak
+          </div>
+        </div>
+
+        {!hasActivity ? (
+          <Card className="p-6 md:p-8 bg-surface-high border border-white/10 rounded-3xl text-center space-y-4">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+              <Footprints className="w-6 h-6" />
             </div>
-          </Tooltip>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-          <Tooltip content="cumulative physiological displacement measured in units of gait. optimized for neural motor efficiency.">
-            <Card 
-              className="wellness-card border-none bg-primary text-black p-4 md:p-6 flex flex-col justify-between h-36 md:h-44 group rounded-[32px] relative overflow-hidden shadow-[0_0_30px_rgba(0,255,148,0.3)] cursor-pointer w-full text-left"
-              onClick={() => window.dispatchEvent(new CustomEvent('change-view', { detail: 'progress' }))}
-            >
-              <div className="absolute inset-0 z-0">
-                 <ResponsiveImage src="https://images.unsplash.com/photo-1538805060514-97d9cc17730c?q=80&w=800&auto=format&fit=crop" className="w-full h-full object-cover opacity-40 scale-125 transition-transform duration-1000 group-hover:scale-110" alt="steps-bg" />
-                 <div className="absolute inset-0 bg-gradient-to-t from-primary/80 to-transparent" />
+            <p className="text-[15px] font-medium text-white not-italic">
+              No activity yet. Connect steps or start a workout.
+            </p>
+            {showStepInput && (
+              <div className="max-w-xs mx-auto flex items-center gap-2 pt-1">
+                <input
+                  type="number"
+                  placeholder="Today's steps"
+                  value={stepsInput}
+                  onChange={(e) => setStepsInput(e.target.value)}
+                  className="flex-1 bg-background border border-white/10 rounded-xl px-3 py-2 text-[15px] font-medium text-white outline-none focus:border-primary"
+                />
+                <Button type="button" size="sm" onClick={handleSaveSteps}>
+                  Save
+                </Button>
               </div>
-              <Activity size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6 opacity-100 relative z-10 drop-shadow-md" />
-              <div className="relative z-10">
-                <p className="text-headline-md font-black leading-none tracking-tighter italic">{perf.steps.toLocaleString()}</p>
-                <p className="text-label-sm font-black uppercase tracking-[0.3em] opacity-80 mt-1 md:mt-2">biological steps</p>
-              </div>
-            </Card>
-          </Tooltip>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowStepInput((v) => !v)}
+                className="rounded-xl border-white/15 text-white hover:border-primary min-h-[44px] text-[13px]"
+              >
+                <Footprints className="w-4 h-4 mr-2 text-primary" />
+                Connect steps
+              </Button>
+              <Button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent("change-view", { detail: "exercises" }))}
+                className="rounded-xl min-h-[44px] text-[13px]"
+              >
+                <Dumbbell className="w-4 h-4 mr-2" />
+                Start a workout
+              </Button>
+            </div>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+            <Tooltip content="Cumulative daily steps synced to your profile.">
+              <Card
+                className="wellness-card border-none bg-primary text-black p-4 md:p-6 flex flex-col justify-between h-36 md:h-44 group rounded-3xl relative overflow-hidden shadow-[0_0_30px_rgba(0,255,148,0.2)] cursor-pointer w-full text-left"
+                onClick={() => window.dispatchEvent(new CustomEvent("change-view", { detail: "progress" }))}
+              >
+                <Activity size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6 relative z-10" />
+                <div className="relative z-10">
+                  <p className="text-[20px] font-bold leading-none tabular-nums not-italic">
+                    {perf.steps.toLocaleString()}
+                  </p>
+                  <p className="text-[13px] font-medium opacity-85 mt-1.5 not-italic">
+                    Steps
+                  </p>
+                </div>
+              </Card>
+            </Tooltip>
 
-          {/* New Bio-Scan Quick Action */}
-          <Tooltip content="neural-engine food scanning. instant nutritional bio-extraction.">
-            <Card 
-              className="wellness-card border-none bg-surface-high text-white p-4 md:p-6 flex flex-col justify-between h-36 md:h-44 group rounded-[32px] relative overflow-hidden shadow-[0_0_30px_rgba(16,185,129,0.1)] cursor-pointer w-full text-left border-2 border-primary/20"
-              onClick={() => window.dispatchEvent(new CustomEvent('change-view', { detail: 'scanner' }))}
-            >
-              <div className="absolute inset-0 z-0">
-                 <ResponsiveImage src="https://images.unsplash.com/photo-1490645935967-10de6ba17061?q=80&w=800&auto=format&fit=crop" className="w-full h-full object-cover opacity-20 scale-125 transition-transform duration-1000 group-hover:scale-110" alt="scan-bg" />
-                 <div className="absolute inset-0 bg-gradient-to-t from-surface-high/90 via-surface-high/40 to-transparent" />
-              </div>
-              <div className="relative z-10 flex justify-between items-start">
-                <Camera size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6 text-primary opacity-100 drop-shadow-[0_0_8px_#10b981]" />
-                <div className="px-2 py-0.5 bg-primary/20 rounded-full text-label-sm !text-[7px] font-black text-primary uppercase tracking-widest border border-primary/30 animate-pulse">Neural Active</div>
-              </div>
-              <div className="relative z-10">
-                <p className="text-headline-md font-black leading-none tracking-tighter italic text-white group-hover:text-primary transition-colors">Bio-Scan</p>
-                <p className="text-label-sm font-black uppercase tracking-[0.2em] opacity-60 mt-1 md:mt-2">instant fuel log</p>
-              </div>
-            </Card>
-          </Tooltip>
+            <Tooltip content="Snap a food photo for instant calorie & macro logging.">
+              <Card
+                className="wellness-card border-none bg-surface-high text-white p-4 md:p-6 flex flex-col justify-between h-36 md:h-44 group rounded-3xl relative overflow-hidden cursor-pointer w-full text-left border-2 border-primary/20"
+                onClick={() => window.dispatchEvent(new CustomEvent("change-view", { detail: "scanner" }))}
+              >
+                <div className="relative z-10 flex justify-between items-start">
+                  <Camera size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6 text-primary" />
+                </div>
+                <div className="relative z-10">
+                  <p className="text-[18px] font-semibold leading-tight text-white group-hover:text-primary transition-colors not-italic">
+                    Scan food
+                  </p>
+                  <p className="text-[12px] text-slate-400 mt-1 not-italic">
+                    Bio-Scan
+                  </p>
+                </div>
+              </Card>
+            </Tooltip>
 
-          <Tooltip content="total metabolic energy expenditure calculated from bio-thermal regulation and physical intensity.">
-            <Card 
-              className="wellness-card border-none bg-surface-high text-white p-4 md:p-6 flex flex-col justify-between h-36 md:h-44 group rounded-[32px] relative overflow-hidden shadow-[0_0_30px_rgba(0,224,255,0.1)] cursor-pointer w-full text-left"
-              onClick={() => window.dispatchEvent(new CustomEvent('change-view', { detail: 'reports' }))}
-            >
-              <div className="absolute inset-0 z-0">
-                 <ResponsiveImage src="https://images.unsplash.com/photo-1526506118085-60ce8714f8c5?q=80&w=800&auto=format&fit=crop" className="w-full h-full object-cover opacity-20 scale-125 transition-transform duration-1000 group-hover:scale-110" alt="energy-bg" />
-                 <div className="absolute inset-0 bg-gradient-to-t from-surface-high/90 to-transparent" />
-              </div>
-              <Flame size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6 text-secondary opacity-100 relative z-10 drop-shadow-[0_0_8px_rgba(0,224,255,0.8)]" />
-              <div className="relative z-10">
-                <p className="text-headline-md font-black leading-none tracking-tighter italic text-secondary group-hover:text-white transition-colors">{perf.caloriesBurned.toLocaleString()}</p>
-                <p className="text-label-sm font-black uppercase tracking-[0.2em] opacity-60 mt-1 md:mt-2">metabolic output</p>
-              </div>
-            </Card>
-          </Tooltip>
-
-        </div>
+            <Tooltip content="Calories burned from logged workouts today.">
+              <Card
+                className="wellness-card border-none bg-surface-high text-white p-4 md:p-6 flex flex-col justify-between h-36 md:h-44 group rounded-3xl relative overflow-hidden cursor-pointer w-full text-left"
+                onClick={() => window.dispatchEvent(new CustomEvent("change-view", { detail: "exercises" }))}
+              >
+                <Flame size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6 text-secondary relative z-10" />
+                <div className="relative z-10">
+                  <p className="text-[20px] font-bold leading-none text-secondary tabular-nums not-italic">
+                    {perf.caloriesBurned.toLocaleString()}
+                  </p>
+                  <p className="text-[13px] font-medium text-slate-300 mt-1.5 not-italic">
+                    Calories burned
+                  </p>
+                </div>
+              </Card>
+            </Tooltip>
+          </div>
+        )}
       </motion.section>
 
-      {/* Bio-Intelligence Quick Access */}
+      {/* Vitamins & Minerals Quick Access */}
       <motion.section
-        initial={{ opacity: 0, y: 30 }}
+        initial={{ opacity: 0, y: 20 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true }}
-        transition={{ duration: 0.8 }}
+        transition={{ duration: 0.6 }}
       >
-        <Card 
-          className="p-5 md:p-8 bg-surface border border-white/5 rounded-[32px] md:rounded-[40px] relative overflow-hidden group cursor-pointer hover:bg-surface-high transition-all"
-          onClick={() => window.dispatchEvent(new CustomEvent('change-view', { detail: 'bio-intelligence' }))}
+        <Card
+          className="p-5 md:p-8 bg-surface border border-white/5 rounded-3xl relative overflow-hidden group cursor-pointer hover:bg-surface-high transition-all"
+          onClick={() => window.dispatchEvent(new CustomEvent("change-view", { detail: "bio-intelligence" }))}
         >
-          {/* Elite Background Image Integration */}
-          <div className="absolute inset-0 z-0">
-             <img src="https://images.unsplash.com/photo-1507413245164-6160d8298b31?q=80&w=800&auto=format&fit=crop" className="w-full h-full object-cover opacity-[0.03] group-hover:opacity-[0.08] transition-all duration-1000 scale-105 group-hover:scale-100" alt="bio-bg" />
-             <div className="absolute inset-0 bg-gradient-to-r from-surface via-surface/80 to-transparent" />
-          </div>
-          
-          {/* Subtle Bio-Iconography */}
-          <div className="absolute -right-12 -top-12 opacity-5 group-hover:rotate-12 group-hover:scale-110 transition-all duration-1000 relative z-10 pointer-events-none">
-             <Dna className="w-32 h-32 md:w-64 md:h-64 text-primary" />
-          </div>
-          <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-          
-          <div className="flex flex-col md:flex-row items-center gap-6 md:gap-10 relative z-10">
-            <div className="w-14 h-14 md:w-20 md:h-20 bg-primary/10 border border-primary/20 rounded-2xl md:rounded-3xl flex items-center justify-center text-primary relative shrink-0">
-               <Activity size={ICONS.hero} className="w-7 h-7 md:w-10 md:h-10 animate-pulse" />
-               <div className="absolute -top-1 -right-1 w-3 h-3 md:w-4 md:h-4 bg-primary rounded-full blur-sm" />
+          <div className="flex flex-col md:flex-row items-center gap-6 md:gap-8 relative z-10">
+            <div className="w-14 h-14 md:w-16 md:h-16 bg-primary/10 border border-primary/20 rounded-2xl flex items-center justify-center text-primary relative shrink-0">
+              <Dna className="w-7 h-7 md:w-8 md:h-8" />
             </div>
-            
-            <div className="flex-1 text-center md:text-left min-w-0">
-              <div className="inline-flex items-center gap-2 px-3 py-1 bg-white/5 text-slate-400 rounded-full border border-white/5 mb-3">
-                 <Shield size={ICONS.tiny} className="w-3.5 h-3.5 md:w-4 md:h-4" />
-                 <span className="text-label-sm !text-[7px] font-black uppercase tracking-widest italic">Micronutrient Matrix v2.0</span>
-              </div>
-              <h3 className="text-headline-lg font-black text-secondary lowercase tracking-tighter italic leading-tight md:leading-none mb-2 md:mb-3">Bio-Optimization Intelligence</h3>
-              <p className="text-body-sm font-bold text-slate-400 max-w-lg lowercase italic leading-relaxed">
-                 Personalized vitamin & mineral protocols calibrated to your {profile.bodyType || "Neural"} morphology and height-weight metrics.
+
+            <div className="flex-1 text-center md:text-left min-w-0 space-y-1">
+              <h3 className="text-[20px] font-semibold text-secondary leading-snug not-italic">
+                Vitamins & minerals
+              </h3>
+              <p className="text-[12px] text-slate-400 not-italic">
+                Micronutrient Matrix
+              </p>
+              <p className="text-[15px] text-slate-300 max-w-lg leading-relaxed pt-1 not-italic">
+                Personalized vitamin & mineral targets calibrated to your {profile.dietPreferences?.join(", ") || "daily"} preferences and measurements.
               </p>
             </div>
-            
-            <div className="w-10 h-10 md:w-16 md:h-16 rounded-full bg-primary flex items-center justify-center text-black shadow-2xl shadow-primary/20 hover:scale-110 active:scale-95 transition-all shrink-0">
-               <ArrowRight size={ICONS.standard} className="w-4 h-4 md:w-6 md:h-6" />
+
+            <div className="w-10 h-10 md:w-12 md:h-12 rounded-full bg-primary flex items-center justify-center text-black shadow-xl hover:scale-105 active:scale-95 transition-all shrink-0">
+              <ArrowRight size={ICONS.standard} className="w-5 h-5" />
             </div>
           </div>
         </Card>
       </motion.section>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <motion.section 
+        {/* Training Sessions (Demo sessions ONLY in Demo Mode, real workouts otherwise) */}
+        <motion.section
           initial={{ opacity: 0, x: -20 }}
           whileInView={{ opacity: 1, x: 0 }}
           viewport={{ once: true }}
-          transition={{ duration: 0.8, delay: 0.2 }}
+          transition={{ duration: 0.6 }}
           className="space-y-4"
         >
-          <h2 className="text-title-lg font-black text-secondary lowercase tracking-tighter italic">nexus intelligence</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {[
-              {
-                title: "Neural-Sensing Training Methods",
-                desc: "How Bio-Link v2 is revolutionizing recovery windows...",
-                img: "https://images.unsplash.com/photo-1517838276537-9229614441df?q=80&w=800&auto=format&fit=crop",
-                tag: "Deep Protocol",
-                author: "Dr. Aris Thorne",
-                authorImg: "https://images.unsplash.com/photo-1599566150163-29194dcaad36?q=80&w=100&auto=format&fit=crop"
-              },
-              {
-                title: "Bio-Available Lipid Synergy",
-                desc: "Optimizing MCT intake for cognitive fuel and oxidation...",
-                img: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?q=80&w=800&auto=format&fit=crop",
-                tag: "Nutri-Sync",
-                author: "Eliot Vane",
-                authorImg: "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=100&auto=format&fit=crop"
-              },
-              {
-                title: "Atmospheric VO2 Calibration",
-                desc: "Breathwork protocols for high-altitude metabolic stress...",
-                img: "https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?q=80&w=800&auto=format&fit=crop",
-                tag: "Atmospheric",
-                author: "Soran Jin",
-                authorImg: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=100&auto=format&fit=crop"
-              },
-              {
-                title: "Circadian Sleep Compression",
-                desc: "Advanced protocols for REM density optimization...",
-                img: "https://images.unsplash.com/photo-1511295744334-f44b2568478d?q=80&w=800&auto=format&fit=crop",
-                tag: "Neural",
-                author: "Marcus Low",
-                authorImg: "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?q=80&w=100&auto=format&fit=crop"
-              }
-            ].map((feed, i) => (
-              <Card key={i} className="wellness-card group bg-surface p-0 relative overflow-hidden rounded-[32px] border border-white/5 hover:border-primary/20 transition-all duration-500">
-                <div className="relative h-40 md:h-48 overflow-hidden">
-                   <img src={feed.img} className="w-full h-full object-cover transition-transform duration-[4s] group-hover:scale-110" alt={feed.title} />
-                   <div className="absolute inset-0 bg-gradient-to-t from-surface to-transparent" />
-                   <div className="absolute bottom-4 left-6">
-                      <span className="text-label-sm !text-[7px] font-black uppercase tracking-[0.5em] text-primary italic bg-black/40 px-3 py-1 rounded-full border border-primary/20 backdrop-blur-md">{feed.tag}</span>
-                   </div>
-                </div>
-                <div className="p-6 space-y-3">
-                   <h4 className="text-headline-md font-black text-secondary lowercase tracking-tighter italic leading-none">{feed.title}</h4>
-                   <p className="text-body-sm font-bold text-slate-400 lowercase italic leading-relaxed">{feed.desc}</p>
-                   <div className="flex items-center gap-2 pt-2">
-                      <div className="w-6 h-6 rounded-full bg-surface-high border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
-                         <img src={feed.authorImg} className="w-full h-full object-cover" alt={feed.author} />
+          <h2 className="text-[20px] font-semibold text-secondary tracking-tight not-italic">
+            {isDemoActive ? "Active training sessions" : "Recent workouts"}
+          </h2>
+
+          {isDemoActive ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {DEMO_TRAINING_SESSIONS.map((session, i) => (
+                <Card
+                  key={i}
+                  onClick={() => window.dispatchEvent(new CustomEvent("change-view", { detail: "exercises" }))}
+                  className="wellness-card group bg-surface p-5 relative overflow-hidden rounded-3xl border border-white/5 cursor-pointer"
+                >
+                  <div className="relative z-10 space-y-4">
+                    <div>
+                      <h4 className="text-[16px] font-semibold text-secondary truncate not-italic">{session.title}</h4>
+                      <div className="flex items-center gap-2 mt-1 text-[13px] text-slate-400">
+                        <span className="text-primary font-semibold">{session.type}</span>
+                        <span>·</span>
+                        <span className="flex items-center gap-1">
+                          <Clock className="w-3 h-3" /> {session.time}
+                        </span>
                       </div>
-                      <span className="text-label-sm !text-[8px] font-black text-slate-500 uppercase tracking-widest italic truncate">{feed.author}</span>
-                   </div>
-                </div>
-              </Card>
-            ))}
-          </div>
-        </motion.section>
- 
-        <motion.section 
-          initial={{ opacity: 0, x: -20 }}
-          whileInView={{ opacity: 1, x: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.8, delay: 0.2 }}
-          className="space-y-4"
-        >
-          <h2 className="text-title-lg font-black text-secondary lowercase tracking-tighter italic">active training sessions</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {[
-              {
-                title: "Neural-Flow Strength",
-                type: "Functional",
-                time: "45 mins",
-                progress: 65,
-                img: "https://images.unsplash.com/photo-1541534741688-6078c65b5a33?q=80&w=800&auto=format&fit=crop",
-                icon: Activity
-              },
-              {
-                title: "Metabolic Precision",
-                type: "Hypertrophy",
-                time: "32 mins",
-                progress: 20,
-                img: "https://images.unsplash.com/photo-1517836357463-d25dfeac3438?q=80&w=800&auto=format&fit=crop",
-                icon: Zap
-              },
-              {
-                title: "Vascular Expansion",
-                type: "Cardio",
-                time: "24 mins",
-                progress: 5,
-                img: "https://images.unsplash.com/photo-1552674605-db6ffd4facb5?q=80&w=800&auto=format&fit=crop",
-                icon: Flame
-              }
-            ].map((session, i) => (
-              <Card key={i} className="wellness-card group bg-surface p-6 md:p-8 relative overflow-hidden rounded-[40px] border border-white/5">
-                <div className="absolute inset-0 z-0 opacity-10 group-hover:opacity-20 transition-all duration-1000">
-                   <img src={session.img} className="w-full h-full object-cover scale-110 group-hover:scale-100" alt={session.title} />
-                   <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/40 to-transparent" />
-                </div>
-                <div className="relative z-10">
-                   <div className="flex justify-between items-start mb-6 md:mb-8 gap-4">
-                      <div className="text-left space-y-2 min-w-0">
-                        <h4 className="text-headline-md font-black text-secondary lowercase tracking-tighter italic truncate leading-tight">{session.title}</h4>
-                        <div className="flex flex-wrap items-center gap-2 md:gap-3">
-                          <span className="text-primary text-[7px] font-black uppercase py-1 px-2.5 bg-primary/10 border border-primary/20 rounded-full tracking-widest italic">{session.type}</span>
-                          <span className="text-slate-300 text-label-sm !text-[8px] font-black flex items-center gap-1.5 uppercase tracking-widest italic shrink-0">
-                            <Clock size={ICONS.tiny} className="w-3 h-3 md:w-4 md:h-4" /> {session.time}
-                          </span>
-                        </div>
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-[13px] font-medium text-slate-300 mb-1.5">
+                        <span>Progress</span>
+                        <span className="text-primary">{session.progress}%</span>
                       </div>
-                      <div className="w-8 h-8 md:w-10 md:h-10 bg-surface-high rounded-xl flex items-center justify-center text-primary border border-white/5 shadow-inner shrink-0">
-                        <session.icon size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5" />
+                      <div className="w-full bg-background h-2 rounded-full overflow-hidden">
+                        <div
+                          className="bg-primary h-full rounded-full"
+                          style={{ width: `${session.progress}%` }}
+                        />
                       </div>
-                   </div>
-                   
-                   <div className="mb-6 md:mb-8 relative z-10">
-                     <div className="flex justify-between text-label-sm !text-[8px] font-black uppercase text-slate-300 tracking-[0.2em] mb-3 italic">
-                       <span>session progress</span>
-                       <span className="text-primary italic">{session.progress}% complete</span>
-                     </div>
-                     <div className="w-full bg-background h-2 rounded-full overflow-hidden border border-white/5">
-                       <motion.div 
-                         initial={{ width: 0 }}
-                         whileInView={{ width: `${session.progress}%` }}
-                         viewport={{ once: true }}
-                         transition={{ duration: 1.5, delay: 0.5 + i * 0.2, ease: "circOut" }}
-                         className="bg-primary h-full rounded-full shadow-[0_0_10px_#10b981]"
-                       />
-                     </div>
-                   </div>
-                   <Button size="xl" className="w-full rounded-2xl py-3 md:py-4 text-label-sm font-black tracking-tighter italic bg-primary text-black">Resume Session</Button>
-                </div>
-              </Card>
-            ))}
-          </div>
+                    </div>
+                    <Button size="sm" className="w-full rounded-xl font-semibold bg-primary text-black text-[13px]">
+                      Resume
+                    </Button>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          ) : (profile.workouts || []).length > 0 ? (
+            <div className="grid grid-cols-1 gap-3">
+              {(profile.workouts || []).slice(-3).reverse().map((w) => (
+                <Card
+                  key={w.id}
+                  onClick={() => window.dispatchEvent(new CustomEvent("change-view", { detail: "exercises" }))}
+                  className="p-4 bg-surface border border-white/10 rounded-2xl flex items-center justify-between cursor-pointer hover:bg-surface-high"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                      <Zap className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="text-[15px] font-semibold text-white truncate not-italic">{w.name}</h4>
+                      <p className="text-[13px] text-slate-400 not-italic">
+                        {w.type} · {w.duration} min · {w.intensity}
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <Card className="p-6 bg-surface border border-white/10 rounded-3xl space-y-3 text-left">
+              <p className="text-[15px] font-medium text-slate-300 not-italic">
+                No activity yet. Connect steps or start a workout.
+              </p>
+              <div className="flex flex-wrap gap-2.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowStepInput(true)}
+                  className="rounded-xl border-white/15 text-white text-[13px]"
+                >
+                  Connect steps
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => window.dispatchEvent(new CustomEvent("change-view", { detail: "exercises" }))}
+                  className="rounded-xl text-[13px]"
+                >
+                  Start a workout
+                </Button>
+              </div>
+            </Card>
+          )}
         </motion.section>
 
-        <motion.section 
+        {/* Today's calories */}
+        <motion.section
           initial={{ opacity: 0, x: 20 }}
           whileInView={{ opacity: 1, x: 0 }}
           viewport={{ once: true }}
-          transition={{ duration: 0.8, delay: 0.3 }}
+          transition={{ duration: 0.6 }}
           className="space-y-4"
         >
-          <h2 className="text-title-lg font-black text-secondary lowercase tracking-tighter italic">fuel allocation</h2>
+          <h2 className="text-[20px] font-semibold text-secondary tracking-tight not-italic">Today's calories</h2>
           <Card className="wellness-card bg-surface p-6 md:p-8 relative overflow-hidden rounded-3xl">
-            <div className="absolute bottom-0 right-0 -z-10 opacity-[0.03] group-hover:opacity-[0.06] transition-opacity">
-               <Sprout size={160} className="-mr-12 -mb-12" />
-            </div>
-            <div className="flex justify-between items-start mb-8">
-              <h4 className="text-display-md font-black text-secondary lowercase tracking-tighter italic">Daily Profile</h4>
-              <div className="p-2 md:p-3 bg-accent/10 border border-accent/20 rounded-xl shadow-xl shrink-0">
-                <Activity size={ICONS.standard} className="w-4 h-4 md:w-6 md:h-6 text-accent" />
+            <div className="flex justify-between items-start mb-6">
+              <div>
+                <h4 className="text-[17px] font-semibold text-secondary not-italic">Macros breakdown</h4>
+                <p className="text-[13px] text-slate-400 not-italic">Daily target: {targetKcal} kcal</p>
+              </div>
+              <div className="p-2 md:p-3 bg-accent/10 border border-accent/20 rounded-xl shrink-0">
+                <Sprout size={ICONS.standard} className="w-4 h-4 md:w-6 md:h-6 text-accent" />
               </div>
             </div>
             <div className="space-y-6">
               <CircularMacronutrients profile={profile} />
-              
-              <div 
-                className="flex items-center gap-4 p-4 bg-surface-high/50 rounded-2xl border border-white/5 group/meal cursor-pointer hover:bg-surface-highest transition-all duration-300"
-                onClick={() => window.dispatchEvent(new CustomEvent('change-view', { detail: 'nutrition' }))}
+
+              <div
+                className="flex items-center gap-4 p-4 bg-surface-high/50 rounded-2xl border border-white/5 cursor-pointer hover:bg-surface-highest transition-all duration-300"
+                onClick={() => window.dispatchEvent(new CustomEvent("change-view", { detail: "nutrition" }))}
               >
-                <div className="w-8 h-8 md:w-10 md:h-10 bg-surface rounded-xl shadow-xl border border-white/5 flex items-center justify-center shrink-0">
-                  <Clock size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5 text-slate-300" />
+                <div className="w-8 h-8 md:w-10 md:h-10 bg-surface rounded-xl border border-white/5 flex items-center justify-center shrink-0">
+                  <Utensils size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5 text-slate-300" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-label-sm !text-[7px] font-black text-slate-300 uppercase tracking-widest mb-0.5">Recent Log</p>
-                  <p className="text-body-md font-black text-secondary truncate lowercase italic tracking-tight">
-                    {profile.mealLogs?.length ? profile.mealLogs[profile.mealLogs.length - 1].name : "Ready for ingestion"}
+                  <p className="text-[13px] font-medium text-slate-400 mb-0.5 not-italic">
+                    Recent meal
+                  </p>
+                  <p className="text-[15px] font-semibold text-secondary truncate not-italic">
+                    {profile.mealLogs?.length
+                      ? profile.mealLogs[profile.mealLogs.length - 1].name
+                      : "Nothing logged today yet"}
                   </p>
                 </div>
               </div>
@@ -467,46 +629,45 @@ export const Dashboard = ({ profile, onOpenSubscription }: DashboardProps) => {
         </motion.section>
       </div>
 
-      {/* AI Advisor Engagement Card */}
-      <motion.section 
-        initial={{ opacity: 0, y: 20, scale: 0.98 }}
-        whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      {/* AI Coach Engagement Card */}
+      <motion.section
+        initial={{ opacity: 0, y: 20 }}
+        whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true }}
-        transition={{ duration: 0.8, delay: 0.4 }}
+        transition={{ duration: 0.6 }}
         className="pt-2"
       >
-        <Card 
-          className="p-1 border border-white/5 cursor-pointer relative overflow-hidden bg-surface rounded-[2rem]"
-          onClick={() => window.dispatchEvent(new CustomEvent('change-view', { detail: 'ai-coach' }))}
+        <Card
+          className="p-1 border border-white/5 cursor-pointer relative overflow-hidden bg-surface rounded-3xl"
+          onClick={() => window.dispatchEvent(new CustomEvent("change-view", { detail: "ai-coach" }))}
         >
           <div className="wellness-card bg-transparent border-none flex flex-col md:flex-row items-center gap-6 p-6 md:p-8 relative z-10">
-            <div className="relative shrink-0">
-              <div className="w-11 h-11 md:w-14 md:h-14 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-center relative z-10 text-primary transition-all duration-700 group-hover:scale-105">
-                <Brain size={ICONS.hero} className="w-6 h-6 md:w-10 md:h-10" />
-              </div>
-              <div className="absolute -bottom-1 -right-1 bg-background p-1 rounded-full shadow-2xl z-20 border border-white/5">
-                <div className="w-2.5 h-2.5 bg-primary rounded-full animate-pulse" />
-              </div>
+            <div className="w-12 h-12 md:w-14 md:h-14 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-center text-primary shrink-0">
+              <Brain size={ICONS.hero} className="w-6 h-6 md:w-8 md:h-8" />
             </div>
 
-            <div className="flex-1 text-center md:text-left space-y-2 md:space-y-3 min-w-0">
-              <div className="inline-flex items-center gap-2 px-2 py-0.5 bg-primary/10 text-primary rounded-full border border-primary/20">
-                <div className="w-1 h-1 bg-primary rounded-full animate-ping" />
-                <span className="text-label-sm !text-[7px] font-black uppercase tracking-widest italic">Advisor Active</span>
+            <div className="flex-1 text-center md:text-left space-y-1.5 min-w-0">
+              <div className="flex items-center justify-center md:justify-start gap-2.5">
+                <h3 className="text-[20px] font-semibold text-secondary leading-none not-italic">
+                  AI Coach
+                </h3>
+                <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-emerald-400">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  Online
+                </span>
               </div>
-              <h3 className="text-display-md font-black text-secondary lowercase tracking-tighter leading-none italic">Agent Intelligence</h3>
-              <div className="bg-surface-high p-3 md:p-4 rounded-xl border border-white/5 italic opacity-100">
-                <p className="text-body-sm text-slate-100 font-bold leading-relaxed lowercase">
-                  "Neural analysis synchronized. Tactical briefing ready for deployment."
-                </p>
-              </div>
+              <p className="text-[15px] text-slate-300 font-normal leading-relaxed not-italic">
+                {hasAnyMealsEver
+                  ? "Ready to review your meals, macros, and recovery plan."
+                  : "Log your first meal and I will review it."}
+              </p>
             </div>
 
-            <Button 
-                size="lg"
-                className="w-full md:w-40 py-3 md:py-4 rounded-lg font-black tracking-tighter italic bg-primary text-black text-label-sm"
-              >
-                Full Analysis
+            <Button
+              size="lg"
+              className="w-full md:w-40 py-3 md:py-4 rounded-xl font-semibold bg-primary text-black text-[15px] not-italic"
+            >
+              Ask coach
             </Button>
           </div>
         </Card>

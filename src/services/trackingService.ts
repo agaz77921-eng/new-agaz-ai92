@@ -9,7 +9,10 @@ export const aggregateDailyMetrics = (profile: UserProfile): UserProfile => {
 
   // Process meals
   mealLogs.forEach((meal: MealLog) => {
-    const date = new Date(meal.timestamp).toISOString().split("T")[0];
+    if (!meal || !meal.timestamp) return;
+    const parsed = new Date(meal.timestamp);
+    if (isNaN(parsed.getTime())) return;
+    const date = parsed.toISOString().split("T")[0];
     if (!logsByDate[date]) {
       logsByDate[date] = createEmptyLog(date);
     }
@@ -19,7 +22,10 @@ export const aggregateDailyMetrics = (profile: UserProfile): UserProfile => {
 
   // Process workouts
   workouts.forEach((workout: Workout) => {
-    const date = new Date(workout.timestamp).toISOString().split("T")[0];
+    if (!workout || !workout.timestamp) return;
+    const parsed = new Date(workout.timestamp);
+    if (isNaN(parsed.getTime())) return;
+    const date = parsed.toISOString().split("T")[0];
     if (!logsByDate[date]) {
       logsByDate[date] = createEmptyLog(date);
     }
@@ -38,11 +44,18 @@ export const aggregateDailyMetrics = (profile: UserProfile): UserProfile => {
 
   // Update performance metrics based on today's data
   const todaysLog = logsByDate[today];
-  const performance = {
-    steps: todaysLog.steps,
-    caloriesBurned: todaysLog.caloriesBurned,
-    streak: calculateStreak(sortedLogs)
-  };
+  const hasRealActivity = mealLogs.length > 0 || workouts.length > 0;
+  const performance = profile.isDemo
+    ? profile.performance || {
+        steps: todaysLog.steps,
+        caloriesBurned: todaysLog.caloriesBurned,
+        streak: calculateStreak(sortedLogs),
+      }
+    : {
+        steps: profile.performance?.steps || 0,
+        caloriesBurned: todaysLog.caloriesBurned || 0,
+        streak: hasRealActivity ? calculateStreak(sortedLogs) : 0,
+      };
 
   // Check and generate reports automatically if missing for periods
   const updatedReports = [...(profile.reports || [])];
@@ -84,9 +97,6 @@ const calculateStreak = (logs: DailyLog[]): number => {
   let streak = 0;
   const today = new Date().toISOString().split("T")[0];
   
-  // Check if today or yesterday has activity to maintain streak
-  let currentDate = new Date(today);
-  
   for (let i = 0; i < logs.length; i++) {
     const logDate = logs[i].date;
     const diff = (new Date(today).getTime() - new Date(logDate).getTime()) / (1000 * 60 * 60 * 24);
@@ -97,24 +107,24 @@ const calculateStreak = (logs: DailyLog[]): number => {
     if (logs[i].caloriesConsumed > 0 || logs[i].caloriesBurned > 0) {
       streak++;
     } else if (diff === 0) {
-      // It's today and no activity yet, streak still alive but not incremented for "active days" yet
+      // It's today and no activity yet, streak still alive
       continue;
     } else {
       break; 
     }
   }
-  return Math.max(1, streak); // Always at least 1 if active today
+  return streak;
 };
 
 const createEmptyLog = (date: string): DailyLog => ({
   date,
-  steps: 8000 + Math.floor(Math.random() * 2000), // Base activity
+  steps: 0,
   caloriesBurned: 0,
   caloriesConsumed: 0,
   proteinConsumed: 0,
-  waterIntake: 2.0,
-  sleepHours: 7.5,
-  moodIndex: 7
+  waterIntake: 0,
+  sleepHours: 0,
+  moodIndex: 0
 });
 
 export const generateReport = (profile: UserProfile, period: "WEEKLY" | "MONTHLY"): ProgressReport => {

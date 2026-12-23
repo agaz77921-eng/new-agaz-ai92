@@ -5,9 +5,13 @@ const THEME_STORAGE_KEY = "fittgenz_color_theme";
 
 export function getStoredTheme(): ColorTheme {
   if (typeof window === "undefined") return "tactical";
-  const stored = localStorage.getItem(THEME_STORAGE_KEY);
-  if (stored === "kinetic" || stored === "tactical") {
-    return stored;
+  try {
+    const stored = localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === "kinetic" || stored === "tactical") {
+      return stored;
+    }
+  } catch {
+    // ignore storage access errors in restricted iframes
   }
   return "tactical";
 }
@@ -25,7 +29,7 @@ export function applyThemeToDOM(theme: ColorTheme) {
     root.classList.add("theme-tactical");
     root.classList.remove("theme-kinetic");
     document.body.classList.add("theme-tactical");
-    document.body.classList.remove("theme-tactical");
+    document.body.classList.remove("theme-kinetic");
   }
 }
 
@@ -38,7 +42,11 @@ export function useTheme() {
 
   const setTheme = useCallback((newTheme: ColorTheme) => {
     setThemeState(newTheme);
-    localStorage.setItem(THEME_STORAGE_KEY, newTheme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, newTheme);
+    } catch {
+      // ignore storage access errors
+    }
     applyThemeToDOM(newTheme);
     window.dispatchEvent(new CustomEvent("fittgenz-theme-change", { detail: newTheme }));
   }, []);

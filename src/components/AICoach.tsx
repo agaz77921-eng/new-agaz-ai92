@@ -19,8 +19,11 @@ import {
   Clock, 
   ChevronLeft,
   ChevronRight,
-  Sparkles
+  Sparkles,
+  AlertCircle,
+  RefreshCw
 } from "lucide-react";
+import { CoachIcon } from "./CoachIcon";
 import { cn } from "../lib/utils";
 import { motion, AnimatePresence } from "motion/react";
 import { UserProfile } from "../types";
@@ -86,11 +89,22 @@ const Waveform = ({ isProcessing }: { isProcessing: boolean }) => (
 export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
   const [sessions, setSessions] = useState<ChatSessionData[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    { role: "model", text: "hello! i've analyzed your recent wellness activity. how can I help you optimize your recovery or nutrition today?" }
+  const hasMeals = (profile.mealLogs || []).length > 0;
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [
+    {
+      role: "model",
+      text: (profile.mealLogs || []).length === 0
+        ? "Log your first meal and I will review it."
+        : "hello! i've analyzed your recent wellness activity. how can I help you optimize your recovery or nutrition today?",
+    },
   ]);
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
+  const [errorState, setErrorState] = useState<{
+    message: string;
+    failedPrompt: string;
+    priorHistory: { role: "user" | "model"; text: string }[];
+  } | null>(null);
   const [showHistorySidebar, setShowHistorySidebar] = useState(false);
   const [proactiveInsights, setProactiveInsights] = useState<{ type: string; title: string; description: string; impact: string }[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -168,7 +182,7 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
 
   // Load proactive insights on open
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && hasMeals) {
       let isMounted = true;
       const loadInsights = async () => {
         try {
@@ -198,7 +212,7 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
       loadInsights();
       return () => { isMounted = false; };
     }
-  }, [isOpen, profile]);
+  }, [isOpen, profile, hasMeals]);
 
   // Auto scroll
   useEffect(() => {
@@ -216,7 +230,7 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
     const firstUserMsg = updatedMessages.find(m => m.role === "user")?.text;
     const computedTitle = existingTitle || (firstUserMsg 
       ? (firstUserMsg.length > 30 ? firstUserMsg.substring(0, 30) + "..." : firstUserMsg) 
-      : "Fitness Protocol Advice");
+      : "Fitness advice");
 
     const sessionData: ChatSessionData = {
       id: activeId,
@@ -262,13 +276,18 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
   const createNewSession = () => {
     const newId = `session_${Date.now()}`;
     const initialMsgs: ChatMessage[] = [
-      { role: "model", text: "hello! starting a new advisory session. what fitness or nutrition topic would you like to explore?" }
+      {
+        role: "model",
+        text: hasMeals
+          ? "hello! starting a new advisory session. what fitness or nutrition topic would you like to explore?"
+          : "Log your first meal and I will review it.",
+      },
     ];
     setCurrentSessionId(newId);
     setMessages(initialMsgs);
     setShowHistorySidebar(false);
 
-    saveSessionToStorage(initialMsgs, "New Protocol Advice");
+    saveSessionToStorage(initialMsgs, "New chat");
   };
 
   const selectSession = (session: ChatSessionData) => {
@@ -315,32 +334,63 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
     }
   };
 
-  const handleSend = async () => {
-    if (!input.trim() || isTyping) return;
+  const handleSend = async (
+    overridePrompt?: string,
+    opts?: { isRetry?: boolean; retryHistory?: { role: "user" | "model"; text: string }[] }
+  ) => {
+    const prompt = (overridePrompt ?? input).trim();
+    if (!prompt || isTyping) return;
 
-    const userMessage: ChatMessage = { role: "user", text: input, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
-    const updatedMsgsWithUser = [...messages, userMessage];
-    setMessages(updatedMsgsWithUser);
-    setInput("");
+    const priorHistory = opts?.isRetry
+      ? opts.retryHistory || []
+      : messages.map((m) => ({
+          role: m.role === "model" ? ("model" as const) : ("user" as const),
+          text: m.text,
+        }));
+
+    let updatedMsgsWithUser = messages;
+    if (!opts?.isRetry) {
+      const userMessage: ChatMessage = {
+        role: "user",
+        text: prompt,
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      };
+      updatedMsgsWithUser = [...messages, userMessage];
+      setMessages(updatedMsgsWithUser);
+      setInput("");
+      saveSessionToStorage(updatedMsgsWithUser);
+    }
+
+    setErrorState(null);
     setIsTyping(true);
 
-    // Save prompt immediately
-    saveSessionToStorage(updatedMsgsWithUser);
+    try {
+      const advice = await getCoachAdvice(prompt, profile, priorHistory);
+      if (!advice || !advice.trim()) {
+        throw new Error("Coach returned an empty response. Please try again.");
+      }
+      const modelMessage: ChatMessage = {
+        role: "model",
+        text: advice.trim(),
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      };
 
-    const history = updatedMsgsWithUser.map(m => ({
-      role: m.role === "model" ? "model" as const : "user" as const,
-      text: m.text
-    }));
-
-    const advice = await getCoachAdvice(input, profile, history);
-    const modelMessage: ChatMessage = { role: "model", text: advice, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
-    
-    const finalMsgs = [...updatedMsgsWithUser, modelMessage];
-    setMessages(finalMsgs);
-    setIsTyping(false);
-
-    // Save full completed interaction to Firestore
-    saveSessionToStorage(finalMsgs);
+      const finalMsgs = [...updatedMsgsWithUser, modelMessage];
+      setMessages(finalMsgs);
+      saveSessionToStorage(finalMsgs);
+    } catch (err: any) {
+      const msg =
+        err?.message && typeof err.message === "string"
+          ? err.message
+          : "Could not reach AI Coach right now. Please try again.";
+      setErrorState({
+        message: msg,
+        failedPrompt: prompt,
+        priorHistory,
+      });
+    } finally {
+      setIsTyping(false);
+    }
   };
 
   const baseSuggestions = [
@@ -361,7 +411,7 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 bg-black/95 backdrop-blur-2xl z-[999] flex flex-col items-center justify-end md:justify-center p-0 md:p-4 touch-none"
+          className="fixed inset-0 bg-background/80 backdrop-blur-xl z-[999] flex flex-col items-center justify-end md:justify-center p-0 md:p-4 touch-none"
         >
           <motion.div
             initial={{ y: "100%", opacity: 0 }}
@@ -374,28 +424,20 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
             <header className="relative z-40 p-4 md:p-6 flex justify-between items-center bg-surface-high/80 backdrop-blur-md border-b border-white/5 gap-3">
                <div className="flex items-center gap-3 min-w-0">
                   <div className="relative shrink-0">
-                    <div className="w-8 h-8 md:w-10 md:h-10 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-center relative shadow-lg">
-                       <Bot className="text-primary w-4 h-4 md:w-6 md:h-6" size={ICONS.standard} />
-                       <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 md:w-3 md:h-3 bg-background p-0.5 rounded-full shadow-md">
-                          <div className={cn(
-                            "w-full h-full rounded-full animate-pulse transition-colors duration-500",
-                            isTyping ? "bg-[#F59E0B]" : "bg-emerald-500"
-                          )} />
-                       </div>
+                    <div className="w-9 h-9 md:w-10 md:h-10 bg-surface border border-white/10 rounded-xl flex items-center justify-center relative shadow-lg">
+                       <CoachIcon className="w-6 h-6 md:w-7 md:h-7" />
                     </div>
                   </div>
                   <div className="text-left min-w-0">
-                    <h2 className="text-headline-md font-black text-secondary lowercase tracking-tighter leading-none mb-1 italic truncate">Agent <span className="text-primary">Guide</span></h2>
-                    <div className={cn(
-                      "flex items-center gap-2 transition-opacity duration-500 min-w-0",
-                      isTyping ? "opacity-100" : "opacity-40"
-                    )}>
+                    <h2 className="text-[20px] font-semibold text-secondary not-italic leading-none mb-1 truncate">AI Coach</h2>
+                    <div className="flex items-center gap-2 min-w-0">
                         <Waveform isProcessing={isTyping} />
+                        <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
                         <span className={cn(
-                          "text-label-sm truncate",
-                          isTyping ? "text-[#F59E0B] italic" : "text-slate-400"
+                          "text-[13px] font-medium not-italic truncate",
+                          isTyping ? "text-[#F59E0B]" : "text-emerald-400"
                         )}>
-                          {isTyping ? "Neural Link Syncing..." : "Neural Sync Active"}
+                          {isTyping ? "Thinking..." : "Online"}
                         </span>
                     </div>
                   </div>
@@ -528,12 +570,12 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
                         m.role === "user" ? "items-end max-w-[85%] text-right" : "items-start max-w-[85%] text-left"
                       )}>
                         <div className={cn(
-                          "px-4 py-3 rounded-2xl shadow-sm leading-snug font-medium transition-all text-body-md break-words w-full",
+                          "px-4 py-3 rounded-2xl shadow-sm leading-snug font-medium transition-all text-[15px] break-words w-full not-italic",
                           m.role === "user" 
                             ? "bg-primary text-black rounded-tr-none" 
-                            : "bg-surface-high text-slate-400 border border-white/5 rounded-tl-none italic"
+                            : "bg-surface-high text-slate-300 border border-white/5 rounded-tl-none"
                         )}>
-                          <p className="tracking-tight lowercase whitespace-pre-wrap overflow-hidden">
+                          <p className="tracking-tight whitespace-pre-wrap overflow-hidden">
                             {m.text}
                           </p>
                         </div>
@@ -564,6 +606,33 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
                       </div>
                     </div>
                   )}
+                  {errorState && !isTyping && (
+                    <div
+                      role="alert"
+                      className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                        <div className="text-sm">
+                          <p className="font-semibold text-rose-200">Coach could not reply</p>
+                          <p className="text-xs text-rose-300/90 mt-0.5">{errorState.message}</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSend(errorState.failedPrompt, {
+                            isRetry: true,
+                            retryHistory: errorState.priorHistory,
+                          })
+                        }
+                        className="px-4 py-2 rounded-xl bg-rose-500 text-white text-xs font-bold hover:bg-rose-400 transition-colors flex items-center gap-1.5 self-start sm:self-center shrink-0 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        Retry
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Tactical Console Interface */}
@@ -584,18 +653,18 @@ export const AICoach = ({ isOpen, onClose, profile }: AICoachProps) => {
 
                   <div className="flex gap-2 md:gap-4 items-center w-full">
                     <div className="flex-1 min-w-0 relative">
-                       <input 
-                         type="text"
-                         value={input}
-                         onChange={(e) => setInput(e.target.value)}
-                         onKeyPress={(e) => e.key === "Enter" && handleSend()}
-                         placeholder="transmit query..."
-                         className="w-full bg-background border border-white/10 rounded-2xl px-4 py-3 md:py-4 text-body-md font-bold text-secondary outline-none focus:ring-1 focus:ring-primary/40 transition-all placeholder:text-slate-700 shadow-inner"
-                       />
+                         <input 
+                           type="text"
+                           value={input}
+                           onChange={(e) => setInput(e.target.value)}
+                           onKeyDown={(e) => e.key === "Enter" && handleSend()}
+                           placeholder="Ask a question..."
+                           className="w-full bg-background border border-white/10 rounded-2xl px-4 py-3 md:py-4 text-[15px] font-medium text-secondary outline-none focus:ring-1 focus:ring-primary/40 transition-all placeholder:text-slate-600 shadow-inner"
+                         />
                     </div>
                     <button 
                       type="button"
-                      onClick={handleSend}
+                      onClick={() => handleSend()}
                       disabled={!input.trim() || isTyping}
                       className="w-10 h-10 md:w-12 md:h-12 shrink-0 bg-primary text-black rounded-2xl flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-all disabled:opacity-20 translate-z-0 cursor-pointer"
                     >

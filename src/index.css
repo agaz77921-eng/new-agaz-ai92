@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400&display=swap');
 @import "tailwindcss";
 
 @theme {
@@ -22,9 +21,9 @@
   --color-outline-variant: var(--theme-outline-variant);
   --color-error: #FF003C; /* Radioactive Red */
 
-  --font-headline: "Outfit", sans-serif;
-  --font-body: "Inter", sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
+  --font-headline: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-body: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   --radius-xl: 48px;
   --radius-lg: 32px;
@@ -33,21 +32,21 @@
 }
 
 :root {
-  --theme-primary: #10B981; /* Precise Performance Green */
+  --theme-primary: #10B981;
   --theme-on-primary: #000000;
   
-  --theme-secondary: #3B82F6; /* Strategic Science Blue */
+  --theme-secondary: #3B82F6;
   --theme-on-secondary: #FFFFFF;
   
-  --theme-accent: #F59E0B; /* Bio-Kinetic Orange/Yellow */
+  --theme-accent: #F59E0B;
   --theme-on-accent: #000000;
   
-  --theme-background: #0A0C10; /* Tactical Deep Slate */
+  --theme-background: #0A0C10;
   --theme-on-background: #F8FAFC;
   
-  --theme-surface: #11141B; /* Lab Surface */
-  --theme-surface-high: #1E293B; /* Active Registry */
-  --theme-surface-highest: #334155; /* Interactive Focus */
+  --theme-surface: #11141B;
+  --theme-surface-high: #1E293B;
+  --theme-surface-highest: #334155;
   
   --theme-outline: #1E293B;
   --theme-outline-variant: #334155;
@@ -63,21 +62,21 @@
 }
 
 [data-theme="kinetic"], html.theme-kinetic {
-  --theme-primary: #00F5D4; /* Kinetic Hyper Cyan / Electric Mint */
+  --theme-primary: #00F5D4;
   --theme-on-primary: #000000;
   
-  --theme-secondary: #FF007F; /* High-Contrast Kinetic Magenta / Radiant Rose */
+  --theme-secondary: #FF007F;
   --theme-on-secondary: #FFFFFF;
   
-  --theme-accent: #FFE600; /* High-Voltage Kinetic Solar Volt */
+  --theme-accent: #FFE600;
   --theme-on-accent: #000000;
   
-  --theme-background: #05070C; /* Tactical Void Black */
+  --theme-background: #05070C;
   --theme-on-background: #FFFFFF;
   
-  --theme-surface: #0D111A; /* High-Contrast Kinetic Surface */
-  --theme-surface-high: #161F2E; /* Elevated Kinetic Chamber */
-  --theme-surface-highest: #25334A; /* Focused Kinetic Matrix */
+  --theme-surface: #0D111A;
+  --theme-surface-high: #161F2E;
+  --theme-surface-highest: #25334A;
   
   --theme-outline: #182334;
   --theme-outline-variant: #263650;
@@ -94,8 +93,7 @@
 
 @layer base {
   body {
-    @apply bg-background text-on-background font-body antialiased;
-    letter-spacing: -0.015em;
+    @apply bg-background text-on-background font-body antialiased text-[15px] leading-relaxed;
     background-image: 
       radial-gradient(at 0% 0%, var(--mesh-c1) 0px, transparent 50%),
       radial-gradient(at 100% 0%, var(--mesh-c2) 0px, transparent 50%),
@@ -139,12 +137,12 @@
   }
 
   h1, h2, h3, h4, h5, h6 {
-    @apply font-headline tracking-tighter leading-tight;
+    @apply font-headline font-semibold tracking-tight leading-snug not-italic;
   }
 
-  h1 { @apply text-display-lg font-black italic uppercase; }
-  h2 { @apply text-headline-md font-black italic lowercase; }
-  h3 { @apply text-title-md font-extrabold italic lowercase; }
+  h1 { font-size: 20px; font-weight: 600; font-style: normal; }
+  h2 { font-size: 20px; font-weight: 600; font-style: normal; }
+  h3 { font-size: 17px; font-weight: 600; font-style: normal; }
 
   /* Enforce horizontal boundaries globally */
   * {
@@ -158,13 +156,14 @@
   }
 }
 
-@utility text-display-lg { font-size: clamp(18px, 6vw, 22px); @apply font-headline leading-tight tracking-tighter; }
-@utility text-headline-md { font-size: clamp(16px, 5vw, 18px); @apply font-headline leading-tight tracking-tight; }
-@utility text-title-md { font-size: clamp(14px, 4.5vw, 16px); @apply font-headline leading-snug; }
-@utility text-body-lg { font-size: clamp(13px, 4vw, 15px); @apply font-body leading-relaxed; }
-@utility text-body-md { font-size: clamp(12px, 3.8vw, 14px); @apply font-body leading-normal; }
-@utility text-label-sm { font-size: clamp(11px, 3.5vw, 12px); @apply font-body tracking-wider uppercase; }
-@utility text-label-lg { font-size: clamp(13px, 4.2vw, 15px); @apply font-headline font-black tracking-tight; }
+@utility text-display-lg { font-size: 20px; font-weight: 600; line-height: 1.3; font-style: normal; @apply font-headline tracking-tight; }
+@utility text-headline-md { font-size: 20px; font-weight: 600; line-height: 1.3; font-style: normal; @apply font-headline tracking-tight; }
+@utility text-title-md { font-size: 16px; font-weight: 600; line-height: 1.35; font-style: normal; @apply font-headline; }
+@utility text-body-lg { font-size: 15px; line-height: 1.5; font-style: normal; @apply font-body; }
+@utility text-body-md { font-size: 15px; line-height: 1.5; font-style: normal; @apply font-body; }
+@utility text-body-sm { font-size: 15px; line-height: 1.5; font-style: normal; @apply font-body; }
+@utility text-label-sm { font-size: 13px; line-height: 1.4; font-style: normal; @apply font-body; }
+@utility text-label-lg { font-size: 15px; font-weight: 600; font-style: normal; @apply font-headline; }
 
 @layer components {
   /* Safe Screen Wrapper Base */
@@ -173,11 +172,11 @@
   }
 
   .wellness-card {
-    @apply bg-surface/80 border border-white/5 shadow-2xl rounded-2xl p-6 transition-all duration-500 hover:shadow-primary/5 hover:border-white/10 hover:-translate-y-1;
+    @apply bg-surface/80 border border-white/5 shadow-2xl rounded-2xl p-6 transition-all duration-300 hover:shadow-primary/5 hover:border-white/10;
   }
 
   .stat-label {
-    @apply text-[10px] font-black uppercase tracking-[0.3em] text-slate-100 mb-1.5 opacity-100;
+    @apply text-[13px] font-medium text-slate-300 mb-1.5;
   }
 
   .btn-wellness {

@@ -18,9 +18,10 @@ import { cn } from "@/src/lib/utils";
 
 interface RollingCaloricChartProps {
   profile: UserProfile;
+  demoMode?: boolean;
 }
 
-export const RollingCaloricChart: React.FC<RollingCaloricChartProps> = ({ profile }) => {
+export const RollingCaloricChart: React.FC<RollingCaloricChartProps> = ({ profile, demoMode = false }) => {
   const [timeWindow, setTimeWindow] = useState<7 | 14>(7);
   const {
     current7DayAvg,
@@ -32,7 +33,7 @@ export const RollingCaloricChart: React.FC<RollingCaloricChartProps> = ({ profil
     consistencyScore,
     trendStatus,
     chartData
-  } = useRollingCaloricAverage(profile, 7, 14);
+  } = useRollingCaloricAverage(profile, 7, 14, demoMode);
 
   return (
     <Card className="wellness-card p-6 md:p-8 bg-surface border border-white/5 shadow-2xl rounded-[32px] md:rounded-[48px] overflow-hidden relative">

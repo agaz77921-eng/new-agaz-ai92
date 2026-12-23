@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { Card } from "@/src/components/Card";
 import { Button } from "@/src/components/Button";
 import { UserProfile, Workout } from "../types";
@@ -11,10 +11,12 @@ import { SuccessFeedback } from "@/src/components/SuccessFeedback";
 import { AppScaffold } from "../components/AppScaffold";
 import { triggerHaptic } from "@/src/lib/haptics";
 import { ICONS } from "../constants";
+import { triggerBioSyncToast } from "@/src/components/BioSyncToast";
 
 interface ExercisesProps {
   profile: UserProfile;
   onUpdateProfile: (p: UserProfile) => void;
+  demoMode?: boolean;
 }
 
 type Category = "STRENGTH" | "CARDIO" | "HYPERTROPHY" | "FUNCTIONAL" | "ALL";
@@ -53,7 +55,7 @@ const imageMap: Record<string, string> = {
   "WRIST MOBILITY FLOW": "https://images.unsplash.com/photo-1517838276537-9229614441df?q=80&w=400&auto=format&fit=crop",
 };
 
-export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
+export const Exercises = ({ profile, onUpdateProfile, demoMode = false }: ExercisesProps) => {
   const [selectedCategory, setSelectedCategory] = useState<Category>(
     profile.goal === "muscle-gain" ? "HYPERTROPHY" : 
     profile.goal === "fat-loss" ? "CARDIO" : 
@@ -66,6 +68,16 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
   const [showSuccess, setShowSuccess] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [sessionSummary, setSessionSummary] = useState<{ label: string; value: string }[]>([]);
+  const libraryRef = useRef<HTMLElement>(null);
+
+  const repRangeTip =
+    profile.bodyType === "Ectomorph"
+      ? "Ectomorph rep tip: 6–10 controlled reps on heavy compounds with 90–120s rest."
+      : profile.bodyType === "Endomorph"
+      ? "Endomorph rep tip: 12–15 steady reps with shorter 45–60s rest and conditioning finishers."
+      : profile.bodyType === "Mesomorph"
+      ? "Mesomorph rep tip: 8–12 balanced hypertrophy reps with progressive overload."
+      : null;
 
   const handleLogWorkout = () => {
     if (!activeExercise) return;
@@ -106,11 +118,11 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
   const categories = [
-    { id: "ALL", title: "All", desc: "full tactical suite", icon: Activity, img: IMAGES.welcome.athlete, bg: "bg-surface-high", border: "border-white/10", text: "text-white" },
-    { id: "STRENGTH", title: "Strength", desc: "raw power output", icon: Activity, img: IMAGES.goals.maintain, bg: "bg-primary/20", border: "border-primary/30", text: "text-primary" },
-    { id: "HYPERTROPHY", title: "Hypertrophy", desc: "metabolic growth", icon: Dumbbell, img: IMAGES.goals.muscleGain, bg: "bg-surface-high", border: "border-white/10", text: "text-secondary" },
-    { id: "CARDIO", title: "Endurance", desc: "vo2 max expansion", icon: Flame, img: IMAGES.goals.endurance, bg: "bg-accent/20", border: "border-accent/30", text: "text-accent" },
-    { id: "FUNCTIONAL", title: "Flow & Stretch", desc: "kinetic fluidty", icon: CheckCircle2, img: IMAGES.goals.rehab, bg: "bg-surface-high", border: "border-white/10", text: "text-slate-400" },
+    { id: "ALL", title: "All", desc: "All workouts", icon: Activity, img: IMAGES.welcome.athlete, bg: "bg-surface-high", border: "border-white/10", text: "text-white" },
+    { id: "STRENGTH", title: "Strength", desc: "Raw strength", icon: Activity, img: IMAGES.goals.maintain, bg: "bg-primary/20", border: "border-primary/30", text: "text-primary" },
+    { id: "HYPERTROPHY", title: "Hypertrophy", desc: "Muscle growth", icon: Dumbbell, img: IMAGES.goals.muscleGain, bg: "bg-surface-high", border: "border-white/10", text: "text-secondary" },
+    { id: "CARDIO", title: "Endurance", desc: "Cardio & stamina", icon: Flame, img: IMAGES.goals.endurance, bg: "bg-accent/20", border: "border-accent/30", text: "text-accent" },
+    { id: "FUNCTIONAL", title: "Flow & Stretch", desc: "Kinetic fluidity", icon: CheckCircle2, img: IMAGES.goals.rehab, bg: "bg-surface-high", border: "border-white/10", text: "text-slate-400" },
   ];
 
   const exercises = {
@@ -273,7 +285,7 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
     CARDIO: [
        {
          name: "ASSAULT BIKE SPRINTS",
-         target: "Anaerobic Matrix",
+         target: "Anaerobic conditioning",
          level: "INTERMEDIATE",
          posture: [
            "Saddle: Set to hip-bone height.",
@@ -330,7 +342,7 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
            "Jump: Immediately into a pull-up from the floor jump.",
            "Tempo: Steady. Avoid long pauses between reps."
          ],
-         technique: "Total tactical conditioning. Essential for hybrid athletes.",
+         technique: "Full-body conditioning for stamina and fat loss.",
          strategy: "The 'Elisarmosi' Flow: Maintain a consistent breathing rhythm. Slow is smooth, smooth is fast.",
          intensity: "ELITE"
        },
@@ -408,7 +420,7 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
           "Breath: Exhale as you reach higher."
         ],
         technique: "The 'World's Greatest Stretch'. Opens hips, back, and shoulders.",
-        strategy: "Used by world-class athletes before every training session to ensure kinetic synchronization.",
+        strategy: "Helps warm up your hips, upper back, and shoulders before every training session.",
         intensity: "MODERATE"
       },
       {
@@ -458,7 +470,7 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
           "Cow: Inhale, drop belly, look up.",
           "Cat: Exhale, round spine, tuck chin."
         ],
-        technique: "Fundamental neural-spinal synchronization.",
+        technique: "Smooth spinal mobility warm-up.",
         strategy: "Move with your breath. Imagine every vertebra moving one by one like a wave.",
         intensity: "LOW"
       },
@@ -484,7 +496,7 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
           "Back Leg: Extended straight back, hips square to the floor.",
           "Active: Press the front knee and foot into the floor for 5s, then relax and sink deeper."
         ],
-        technique: "Elite recovery protocol. Mandatory for high-output powerlifters and athletes.",
+        technique: "Deep hip recovery stretch for athletes and lifters.",
         strategy: "Focus on the 'sink'. Exhale profoundly as you lower your torso toward the front shin.",
         intensity: "LOW"
       },
@@ -561,11 +573,12 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
         transition={{ duration: 0.8, ease: "easeOut" }}
         className="mt-8 border-l-[8px] md:border-l-[12px] border-primary pl-6 py-2 text-left"
       >
-        <h1 className="text-display-lg font-black tracking-tighter lowercase leading-none text-secondary italic">
-          bio-sync <span className="text-primary text-glow-primary">studio</span>
+        <h1 className="text-[20px] font-semibold leading-tight text-secondary not-italic">
+          Workouts
         </h1>
-        <p className="mt-3 text-slate-200 max-w-sm md:max-w-md font-bold text-body-md lowercase tracking-tight opacity-90">
-          precision protocol sequencer <span className="text-primary/40 px-1">//</span> advanced metabolic engineering module.
+        <p className="text-[12px] text-slate-400 not-italic mt-0.5">Bio-Sync Studio</p>
+        <p className="mt-2 text-slate-300 max-w-sm md:max-w-md font-normal text-[15px] not-italic">
+          Strength, cardio, and mobility workouts for your goals.
         </p>
       </motion.header>
 
@@ -611,8 +624,8 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
                   <Icon className={cn("w-4 h-4 md:w-5 md:h-5", isActive && "animate-pulse")} />
                 </div>
                 <div className="space-y-1">
-                  <h3 className={cn("text-lg md:text-xl font-black lowercase tracking-tighter leading-none italic uppercase", isActive ? "text-primary" : "text-white")}>{cat.title}</h3>
-                  <p className={cn("text-[7px] md:text-[8px] font-black uppercase tracking-[0.3em] mt-1 italic", isActive ? "text-white opacity-80" : "text-slate-400")}>{cat.desc}</p>
+                  <h3 className={cn("text-[16px] font-semibold not-italic", isActive ? "text-primary" : "text-white")}>{cat.title}</h3>
+                  <p className={cn("text-[12px] font-medium not-italic mt-1", isActive ? "text-white/90" : "text-slate-400")}>{cat.desc}</p>
                 </div>
               </div>
             </motion.button>
@@ -620,8 +633,19 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
         })}
       </section>
 
+      {/* Body Type Rep-Range Tip (never alters calories) */}
+      {repRangeTip && (
+        <div className="mt-6 p-4 rounded-2xl bg-primary/10 border border-primary/25 flex items-center gap-3 text-left">
+          <Dumbbell className="w-5 h-5 text-primary shrink-0" />
+          <div className="text-xs text-slate-200 font-bold">
+            <span>{repRangeTip}</span>{" "}
+            <span className="text-slate-400 font-medium">(Training guidance only — calorie targets stay unchanged.)</span>
+          </div>
+        </div>
+      )}
+
       {/* Exercises List */}
-      <section className="space-y-8 mt-16">
+      <section ref={libraryRef} className="space-y-8 mt-12">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <motion.div 
             initial={{ opacity: 0, x: -10 }}
@@ -632,8 +656,8 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
             <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center shadow-inner">
               <Activity className="w-4 h-4 text-primary" />
             </div>
-            <h2 className="text-xl font-black lowercase tracking-tighter text-secondary italic">
-              {searchQuery ? "filtered results" : `${selectedCategory.toLowerCase()} protocol library`}
+            <h2 className="text-[20px] font-semibold text-secondary not-italic">
+              {searchQuery ? "Filtered workouts" : `${selectedCategory.charAt(0) + selectedCategory.slice(1).toLowerCase()} exercises`}
             </h2>
           </motion.div>
 
@@ -694,10 +718,16 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
               >
                 <Card 
                   className={cn(
-                    "p-8 bg-surface-high/40 border border-white/5 shadow-2xl transition-all group relative overflow-hidden rounded-[32px]",
-                    isLocked ? "opacity-50 cursor-not-allowed grayscale" : "hover:bg-surface-high cursor-pointer hover:border-primary/30"
+                    "p-8 bg-surface-high/40 border border-white/5 shadow-2xl transition-all group relative overflow-hidden rounded-[32px] cursor-pointer",
+                    isLocked ? "opacity-75 grayscale hover:opacity-95 hover:border-primary/40" : "hover:bg-surface-high hover:border-primary/30"
                   )}
-                  onClick={() => !isLocked && setActiveExercise(ex)}
+                  onClick={() => {
+                    if (isLocked) {
+                      window.dispatchEvent(new CustomEvent('change-view', { detail: 'subscription' }));
+                      return;
+                    }
+                    setActiveExercise(ex);
+                  }}
                 >
                   <div className="absolute inset-0 z-0">
                     <img src={bgImg} className="w-full h-full object-cover opacity-10 group-hover:opacity-20 group-hover:scale-110 transition-all duration-1000" alt={ex.name} />
@@ -707,7 +737,7 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
                   {isLocked && (
                     <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-background/60 backdrop-blur-[2px]">
                       <Lock className="w-8 h-8 text-primary mb-3" />
-                      <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white">Unlock with {ex.level === "ELITE" ? "Pro" : "Basic"} Plan</span>
+                      <span className="text-[10px] font-black uppercase tracking-[0.2em] text-white">Unlock with {ex.level === "ELITE" ? "Elite" : "Core"}</span>
                     </div>
                   )}
                   <div className="space-y-6 relative z-10 text-left">
@@ -784,8 +814,8 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
                           {activeExercise.level.toLowerCase()}
                         </div>
                      </div>
-                     <h2 className="text-4xl md:text-7xl font-black lowercase tracking-tighter leading-none text-white italic">{activeExercise.name.toLowerCase()}</h2>
-                     <p className="text-primary text-lg font-black uppercase tracking-widest italic opacity-80">Protocol Zone: {activeExercise.target.toLowerCase()}</p>
+                     <h2 className="text-[20px] md:text-2xl font-semibold text-white not-italic">{activeExercise.name.charAt(0) + activeExercise.name.slice(1).toLowerCase()}</h2>
+                     <p className="text-primary text-[15px] font-medium not-italic opacity-90">Target: {activeExercise.target}</p>
                   </div>
                 </div>
 
@@ -828,8 +858,8 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
                                     "{activeExercise.strategy.toLowerCase()}"
                                   </p>
                                   <div className="pt-4 flex gap-4">
-                                    <div className="px-4 py-2 bg-black/40 rounded-full border border-white/5 text-[9px] font-black text-primary uppercase tracking-widest italic">World Class Protocol</div>
-                                    <div className="px-4 py-2 bg-black/40 rounded-full border border-white/5 text-[9px] font-black text-secondary uppercase tracking-widest italic">Elisarmosi Method</div>
+                                    <div className="px-4 py-2 bg-black/40 rounded-full border border-white/5 text-[12px] font-semibold text-primary not-italic">Pro technique</div>
+                                    <div className="px-4 py-2 bg-black/40 rounded-full border border-white/5 text-[12px] font-semibold text-secondary not-italic">Coach tip</div>
                                   </div>
                                </div>
                             </motion.div>
@@ -841,8 +871,8 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
                             <div className="absolute -top-10 -right-10 opacity-[0.05] text-primary group-hover:scale-110 transition-transform duration-1000">
                                 <Zap className="w-20 h-20 md:w-40 md:h-40" />
                             </div>
-                            <h4 className="text-[11px] font-extrabold uppercase tracking-[0.3em] text-primary mb-6 flex items-center gap-2">
-                              <Zap className="w-3 h-3" /> Pro Protocol
+                            <h4 className="text-[13px] font-semibold text-primary mb-6 flex items-center gap-2 not-italic">
+                              <Zap className="w-3 h-3" /> Form cue
                             </h4>
                             <p className="text-xl font-extrabold lowercase tracking-tighter text-secondary leading-relaxed italic text-left opacity-90">
                               "{activeExercise.technique.toLowerCase()}"
@@ -976,10 +1006,47 @@ export const Exercises = ({ profile, onUpdateProfile }: ExercisesProps) => {
                );
             })
           ) : (
-            <div className="col-span-full py-24 bg-surface-high/50 rounded-[56px] border border-white/5 flex flex-col items-center justify-center shadow-inner group">
-               <Activity className="w-16 h-16 mb-6 text-slate-700 group-hover:text-primary transition-colors group-hover:scale-110 duration-1000" />
-               <p className="text-2xl font-black text-slate-400 lowercase italic tracking-tighter">no activities recorded yet</p>
-               <div className="mt-4 w-24 h-1 bg-slate-800 rounded-full" />
+            <div className="col-span-full py-16 px-6 bg-surface-high/60 rounded-3xl border border-white/10 flex flex-col items-center justify-center text-center space-y-5 shadow-inner">
+               <Activity className="w-12 h-12 text-primary/70" />
+               <p className="text-lg font-bold text-slate-200">
+                 No activity yet. Connect steps or start a workout.
+               </p>
+               <div className="flex flex-wrap justify-center gap-3">
+                 <Button
+                   type="button"
+                   variant="ghost"
+                   onClick={() => {
+                     onUpdateProfile({
+                       ...profile,
+                       stepsConnected: true,
+                       performance: {
+                         steps: profile.performance?.steps || 0,
+                         caloriesBurned: profile.performance?.caloriesBurned || 0,
+                         streak: profile.performance?.streak || 0,
+                       },
+                     });
+                     triggerBioSyncToast({
+                       title: "STEPS CONNECTED",
+                       message: "Step tracking enabled. Log or sync daily steps from Home.",
+                       type: "success",
+                       haptic: "success",
+                     });
+                     window.dispatchEvent(new CustomEvent("change-view", { detail: "dashboard" }));
+                   }}
+                   className="px-5 py-3 rounded-2xl border border-white/15 font-black text-xs flex items-center gap-2"
+                 >
+                   <Footprints className="w-4 h-4 text-primary" />
+                   <span>Connect steps</span>
+                 </Button>
+                 <Button
+                   type="button"
+                   onClick={() => libraryRef.current?.scrollIntoView({ behavior: "smooth" })}
+                   className="px-5 py-3 rounded-2xl font-black text-xs flex items-center gap-2"
+                 >
+                   <Dumbbell className="w-4 h-4" />
+                   <span>Start a workout</span>
+                 </Button>
+               </div>
             </div>
           )}
         </div>

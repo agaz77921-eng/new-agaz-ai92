@@ -260,20 +260,18 @@ const TripleConcentricRings = ({
   );
 };
 
+import { getRemainingKcal, getTodayEatenTotals } from "@/src/lib/nutritionCalc";
+
 export const CircularMacronutrients = ({ profile }: CircularMacronutrientsProps) => {
   const [activeMacro, setActiveMacro] = useState<string>("protein");
 
-  const goals = profile.dailyGoals || { protein: 140, carbs: 220, fats: 70, kcal: 2000 };
-  const current = (profile.mealLogs || []).reduce((acc, log) => ({
-    protein: acc.protein + (log.protein || 0),
-    carbs: acc.carbs + (log.carbs || 0),
-    fats: acc.fats + (log.fats || 0),
-    kcal: acc.kcal + (log.kcal || 0),
-  }), { protein: 0, carbs: 0, fats: 0, kcal: 0 });
+  const goals = profile.dailyGoals;
+  const current = getTodayEatenTotals(profile.mealLogs);
+  const remainingKcal = getRemainingKcal(goals.kcal, current.kcal);
 
-  const proteinPct = Math.round((current.protein / goals.protein) * 100) || 0;
-  const carbsPct = Math.round((current.carbs / goals.carbs) * 100) || 0;
-  const fatsPct = Math.round((current.fats / goals.fats) * 100) || 0;
+  const proteinPct = Math.round((current.protein / (goals.protein || 1)) * 100) || 0;
+  const carbsPct = Math.round((current.carbs / (goals.carbs || 1)) * 100) || 0;
+  const fatsPct = Math.round((current.fats / (goals.fats || 1)) * 100) || 0;
 
   const macroDetails: Record<string, {
     name: string;
@@ -288,36 +286,36 @@ export const CircularMacronutrients = ({ profile }: CircularMacronutrientsProps)
   }> = {
     protein: {
       name: "Protein",
-      desc: "Crucial for biological repair, tissue recovery, and lean muscle synchronization.",
+      desc: "Supports muscle repair, tissue recovery, and daily strength.",
       cur: current.protein,
       goal: goals.protein,
       pct: proteinPct,
       color: "#10B981", // primary
       glow: "rgba(16, 185, 129, 0.4)",
       icon: Dumbbell,
-      purpose: "cellular structural reconstruction & nitrogen equilibrium"
+      purpose: "Muscle repair & strength"
     },
     carbs: {
       name: "Carbohydrates",
-      desc: "Metabolic energy substrate. Replenishes hepatic and muscular glycogen levels.",
+      desc: "Primary daily energy source for workouts, movement, and focus.",
       cur: current.carbs,
       goal: goals.carbs,
       pct: carbsPct,
       color: "#3B82F6", // secondary
       glow: "rgba(59, 130, 246, 0.4)",
       icon: Zap,
-      purpose: "glycogen synthesis & strategic cognitive glucose supply"
+      purpose: "Daily energy & workout fuel"
     },
     fats: {
       name: "Fats",
-      desc: "Hormonal synthesis cofactors and essential protective barrier lipids.",
+      desc: "Supports hormone balance, vitamin absorption, and steady energy.",
       cur: current.fats,
       goal: goals.fats,
       pct: fatsPct,
       color: "#F59E0B", // accent
       glow: "rgba(245, 158, 11, 0.4)",
       icon: Flame,
-      purpose: "neural membrane integrity & lipidic endocrinological balance"
+      purpose: "Hormone balance & recovery"
     }
   };
 
@@ -340,14 +338,14 @@ export const CircularMacronutrients = ({ profile }: CircularMacronutrientsProps)
             setActiveMacro={setActiveMacro}
           />
           <div className="mt-3 flex items-center gap-3.5">
-            <span className="text-[8px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1 cursor-pointer" onClick={() => setActiveMacro("protein")}>
-              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: "#10B981" }} /> PRO
+            <span className="text-[12px] font-semibold text-slate-400 flex items-center gap-1 cursor-pointer not-italic" onClick={() => setActiveMacro("protein")}>
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: "#10B981" }} /> Protein
             </span>
-            <span className="text-[8px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1 cursor-pointer" onClick={() => setActiveMacro("carbs")}>
-              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: "#3B82F6" }} /> CHO
+            <span className="text-[12px] font-semibold text-slate-400 flex items-center gap-1 cursor-pointer not-italic" onClick={() => setActiveMacro("carbs")}>
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: "#3B82F6" }} /> Carbs
             </span>
-            <span className="text-[8px] font-black uppercase text-slate-500 tracking-wider flex items-center gap-1 cursor-pointer" onClick={() => setActiveMacro("fats")}>
-              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: "#F59E0B" }} /> FAT
+            <span className="text-[12px] font-semibold text-slate-400 flex items-center gap-1 cursor-pointer not-italic" onClick={() => setActiveMacro("fats")}>
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: "#F59E0B" }} /> Fat
             </span>
           </div>
         </div>
@@ -362,27 +360,27 @@ export const CircularMacronutrients = ({ profile }: CircularMacronutrientsProps)
               >
                 <activeInfo.icon size={13} />
               </div>
-              <h5 className="text-sm font-black italic tracking-tight lowercase text-white">
-                {activeInfo.name} Status
+              <h5 className="text-[15px] font-semibold text-white not-italic">
+                {activeInfo.name}
               </h5>
             </div>
             <div 
-              className="text-xs font-mono font-black italic"
+              className="text-[13px] font-bold tabular-nums not-italic"
               style={{ color: activeInfo.color }}
             >
               {activeInfo.pct}%
             </div>
           </div>
           
-          <p className="text-[11px] text-slate-300 font-medium lowercase italic leading-relaxed">
+          <p className="text-[13px] text-slate-300 leading-relaxed not-italic">
             {activeInfo.desc}
           </p>
 
           <div className="border-t border-white/5 pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-            <span className="text-[8px] font-black uppercase tracking-widest text-slate-500 flex items-center gap-1">
-              <Info className="w-2.5 h-2.5" /> {activeInfo.purpose}
+            <span className="text-[12px] text-slate-400 flex items-center gap-1.5 not-italic">
+              <Info className="w-3 h-3" /> {activeInfo.purpose}
             </span>
-            <span className="text-[10px] font-mono text-slate-400">
+            <span className="text-[13px] text-slate-400 tabular-nums not-italic">
               <strong style={{ color: activeInfo.color }} className="font-bold">{Math.round(activeInfo.cur)}g</strong> of {activeInfo.goal}g goal
             </span>
           </div>
@@ -432,10 +430,10 @@ export const CircularMacronutrients = ({ profile }: CircularMacronutrientsProps)
       {/* Calories Context Summary */}
       <div className="flex justify-between items-center bg-surface-high/20 px-4 py-2.5 rounded-xl border border-white/5 text-[10px] font-mono text-slate-400">
         <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-slate-300">
-          <Sparkles className="w-3 h-3 text-primary" /> Total Daily Ingestion
+          <Sparkles className="w-3 h-3 text-primary" /> {remainingKcal} kcal remaining
         </span>
-        <span>
-          <strong className="text-secondary font-bold">{Math.round(current.kcal)} kcal</strong> / {goals.kcal} kcal
+        <span className="tabular-nums">
+          <strong className="text-secondary font-bold">{Math.round(current.kcal)}</strong> / {goals.kcal} kcal
         </span>
       </div>
     </div>

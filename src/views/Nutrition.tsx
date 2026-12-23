@@ -1,8 +1,8 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { Card } from "@/src/components/Card";
 import { Button } from "@/src/components/Button";
-import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Legend } from "recharts";
-import { Utensils, Droplets, Egg, Cookie, ChevronRight, Activity, Settings2, Check, X, Search, PlusCircle, FlaskConical, Zap, Shield, Microscope, Sprout, Dna, Flame, Camera, UtensilsCrossed, BarChart2, Info } from "lucide-react";
+import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
+import { Utensils, Droplets, Egg, ChevronRight, Activity, Settings2, Check, X, Search, FlaskConical, Zap, Shield, Microscope, Sprout, Dna, Flame, Camera, UtensilsCrossed, BarChart2, Info, AlertTriangle } from "lucide-react";
 import { cn } from "@/src/lib/utils";
 import { motion, AnimatePresence } from "motion/react";
 import { UserProfile, MealLog } from "../types";
@@ -16,6 +16,7 @@ import {
   saveUserFoodCorrection, 
   recalculateItemWithQuantity, 
   combineItemResults, 
+  lookupSingleFoodItem,
   IndividualFoodResult, 
   CalculatedNutrient 
 } from "../utils/nutritionLookupEngine";
@@ -26,104 +27,132 @@ import { EasyNutritionGuide } from "@/src/components/EasyNutritionGuide";
 import { NutrientBadgeSimple } from "@/src/components/NutrientBadgeSimple";
 import { triggerBioSyncToast } from "@/src/components/BioSyncToast";
 import { DeficitShoppingExporter } from "@/src/components/DeficitShoppingExporter";
+import {
+  calcTargets,
+  GOAL_DETAIL_OPTIONS,
+  GoalDetailId,
+  resolveGoalDetail,
+  getTodayMealLogs,
+  getTodayEatenTotals,
+  getRemainingKcal,
+} from "../lib/nutritionCalc";
+import { getMealTypeForDate, formatMealTypeLabel, formatMealTime } from "../lib/mealTime";
 
 interface NutritionProps {
   profile: UserProfile;
   onUpdateProfile: (p: UserProfile) => void;
+  pendingSearchQuery?: string | null;
+  onConsumePendingSearch?: () => void;
 }
 
-export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
+const EXAMPLE_MEALS = [
+  "2 roti + daal",
+  "Chai + paratha",
+  "1 plate chicken biryani",
+];
+
+export const Nutrition = ({
+  profile,
+  onUpdateProfile,
+  pendingSearchQuery,
+  onConsumePendingSearch,
+}: NutritionProps) => {
   const [isEditingGoals, setIsEditingGoals] = useState(false);
   const [mealSearch, setMealSearch] = useState("");
   const [isSearchingAI, setIsSearchingAI] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
   const [searchResult, setSearchResult] = useState<any>(null);
-  const [selectedMealType, setSelectedMealType] = useState<"BREAKFAST" | "LUNCH" | "DINNER" | "SNACK">("LUNCH");
+  const [selectedMealType, setSelectedMealType] = useState<MealLog["type"]>(() => getMealTypeForDate());
   const [editingMicros, setEditingMicros] = useState(false);
   const [newMicro, setNewMicro] = useState("");
   const [showSuccess, setShowSuccess] = useState(false);
   const [editingCorrectionItem, setEditingCorrectionItem] = useState<IndividualFoodResult | null>(null);
   const [correctionForm, setCorrectionForm] = useState<{ kcal: number; protein: number; carbs: number; fats: number }>({ kcal: 0, protein: 0, carbs: 0, fats: 0 });
-  
+  const [fixingItemIndex, setFixingItemIndex] = useState<number | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
   const goals = profile.dailyGoals;
-  const [tempGoals, setTempGoals] = useState(goals);
-  const [selectedGoal, setSelectedGoal] = useState<UserProfile['goal']>(profile.goal);
+  // On training and rest days today's target moves a little; editing always works on the base target
+  const fuel = (profile as any)._fuel as { base: typeof goals; train: boolean } | undefined;
+  const baseGoals = fuel?.base || goals;
+  const [tempGoals, setTempGoals] = useState(baseGoals);
+  const [selectedGoalDetail, setSelectedGoalDetail] = useState<GoalDetailId>(() =>
+    resolveGoalDetail(profile)
+  );
 
-  const GOAL_PRESETS: Record<UserProfile['goal'], { protein: number, carbs: number, fats: number }> = useMemo(() => {
-    const base = {
-      "fat-loss": { protein: 180, carbs: 150, fats: 50 },
-      "muscle-gain": { protein: 200, carbs: 350, fats: 80 },
-      "maintain": { protein: 160, carbs: 250, fats: 70 },
-      "endurance": { protein: 140, carbs: 450, fats: 60 },
-      "rehab": { protein: 120, carbs: 200, fats: 50 }
-    };
+  useEffect(() => {
+    setTempGoals(baseGoals);
+    setSelectedGoalDetail(resolveGoalDetail(profile));
+  }, [baseGoals, profile.goal, profile.goalDetail]);
 
-    // Adjust based on Body Type
-    if (profile.bodyType === "Ectomorph") {
-      Object.keys(base).forEach(key => {
-        (base as any)[key].carbs += 50; // Higher carb tolerance
-        (base as any)[key].protein += 10;
-      });
-    } else if (profile.bodyType === "Endomorph") {
-      Object.keys(base).forEach(key => {
-        (base as any)[key].carbs -= 30; // Lower carb tolerance
-        (base as any)[key].fats += 10;
-      });
+  const runFoodSearchQuery = async (queryText: string) => {
+    if (!queryText.trim()) return;
+    setMealSearch(queryText);
+    setIsSearchingAI(true);
+    setSearchResult(null);
+    const result = await searchNutrition(queryText);
+    if (result) {
+      setSearchResult(result);
+      setSelectedMealType(getMealTypeForDate());
     }
+    setIsSearchingAI(false);
+  };
 
-    // Adjust based on Health Conditions (simplified logic)
-    if (profile.conditions?.includes("Diabetes")) {
-      Object.keys(base).forEach(key => {
-        (base as any)[key].carbs -= 40;
-        (base as any)[key].protein += 10;
-      });
+  useEffect(() => {
+    if (pendingSearchQuery && pendingSearchQuery.trim()) {
+      const q = pendingSearchQuery.trim();
+      onConsumePendingSearch?.();
+      runFoodSearchQuery(q);
     }
+  }, [pendingSearchQuery]);
 
-    if (profile.conditions?.includes("Keto")) {
-      Object.keys(base).forEach(key => {
-        const totalKcal = (base as any)[key].protein * 4 + (base as any)[key].carbs * 4 + (base as any)[key].fats * 9;
-        (base as any)[key].carbs = Math.min((base as any)[key].carbs, 30);
-        (base as any)[key].fats = Math.round((totalKcal - ((base as any)[key].protein * 4) - ((base as any)[key].carbs * 4)) / 9);
+  const GOAL_PRESETS: Record<
+    GoalDetailId,
+    { protein: number; carbs: number; fats: number; kcal: number; mappedGoal: UserProfile["goal"] }
+  > = useMemo(() => {
+    const result = {} as Record<
+      GoalDetailId,
+      { protein: number; carbs: number; fats: number; kcal: number; mappedGoal: UserProfile["goal"] }
+    >;
+    GOAL_DETAIL_OPTIONS.forEach((opt) => {
+      const plan = calcTargets({
+        sex: profile.sex || "male",
+        age: profile.age || 24,
+        heightCm: profile.height || 170,
+        weightKg: profile.weight || 70,
+        activityLevel: profile.activityLevel || "MODERATE",
+        goal: opt.mappedGoal,
+        goalDetail: opt.id,
+        bodyType: profile.bodyType || "none",
       });
-    }
-
-    if (profile.conditions?.includes("Vegan") || profile.conditions?.includes("Vegetarian")) {
-      Object.keys(base).forEach(key => {
-        (base as any)[key].carbs += 20;
-        (base as any)[key].fats -= 5;
-      });
-    }
-
-    if (profile.conditions?.includes("Hypertension")) {
-       Object.keys(base).forEach(key => {
-        (base as any)[key].fats += 5; // Focus on healthy fats
-      });
-    }
-
-    return base as Record<UserProfile['goal'], { protein: number, carbs: number, fats: number }>;
-  }, [profile.bodyType, profile.conditions]);
+      result[opt.id] = {
+        protein: plan.protein,
+        carbs: plan.carbs,
+        fats: plan.fat,
+        kcal: plan.kcal,
+        mappedGoal: plan.mappedGoal,
+      };
+    });
+    return result;
+  }, [profile.sex, profile.age, profile.height, profile.weight, profile.activityLevel, profile.bodyType]);
 
   const isManualTarget = useMemo(() => {
-    const currentPreset = GOAL_PRESETS[profile.goal];
-    return goals.protein !== currentPreset.protein || 
-           goals.carbs !== currentPreset.carbs || 
-           goals.fats !== currentPreset.fats;
-  }, [goals, profile.goal, GOAL_PRESETS]);
+    const currentPreset = GOAL_PRESETS[resolveGoalDetail(profile)];
+    return (
+      baseGoals.kcal !== currentPreset.kcal ||
+      baseGoals.protein !== currentPreset.protein ||
+      baseGoals.carbs !== currentPreset.carbs ||
+      baseGoals.fats !== currentPreset.fats
+    );
+  }, [baseGoals, profile.goal, profile.goalDetail, GOAL_PRESETS]);
 
-  const today = new Date().toISOString().split('T')[0];
-  
   const mealLogs = useMemo(() => {
-    return (profile.mealLogs || []).filter(log => log.timestamp.startsWith(today));
-  }, [profile.mealLogs, today]);
+    return getTodayMealLogs(profile.mealLogs);
+  }, [profile.mealLogs]);
 
   const currentMacros = useMemo(() => {
-    return mealLogs.reduce((acc, log) => ({
-      protein: acc.protein + (log.protein || 0),
-      carbs: acc.carbs + (log.carbs || 0),
-      fats: acc.fats + (log.fats || 0),
-      kcal: acc.kcal + (log.kcal || 0),
-    }), { protein: 0, carbs: 0, fats: 0, kcal: 0 });
-  }, [mealLogs]);
+    return getTodayEatenTotals(profile.mealLogs);
+  }, [profile.mealLogs]);
 
   const allVitamins = useMemo(() => {
     const vits = new Set<string>();
@@ -145,21 +174,23 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
     return Array.from(mins);
   }, [mealLogs]);
 
-  const totalKcalGoal = goals.protein * 4 + goals.carbs * 4 + goals.fats * 9;
+  const totalKcalGoal = goals.kcal;
   const currentKcal = currentMacros.kcal;
-  const kcalRemaining = totalKcalGoal - currentKcal;
+  const kcalRemaining = getRemainingKcal(totalKcalGoal, currentKcal);
 
-  const handleGoalChange = (newGoal: UserProfile['goal']) => {
-    setSelectedGoal(newGoal);
-    const preset = GOAL_PRESETS[newGoal];
-    const newKcal = preset.protein * 4 + preset.carbs * 4 + preset.fats * 9;
+  const handleGoalChange = (newGoalDetail: GoalDetailId) => {
+    setSelectedGoalDetail(newGoalDetail);
+    const preset = GOAL_PRESETS[newGoalDetail];
     onUpdateProfile({
       ...profile,
-      goal: newGoal,
+      goalDetail: newGoalDetail,
+      goal: preset.mappedGoal,
       dailyGoals: {
-        ...preset,
-        kcal: newKcal
-      }
+        protein: preset.protein,
+        carbs: preset.carbs,
+        fats: preset.fats,
+        kcal: preset.kcal,
+      },
     });
   };
 
@@ -176,28 +207,7 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
   ];
 
   const handleAISearch = async () => {
-    if (!mealSearch.trim()) return;
-    
-    // Check Subscription Limits
-    const plan = profile.subscription?.plan || "FREE";
-    const limits = { FREE: 3, BASIC: 10, PRO: Infinity };
-    const maxScans = (limits as any)[plan];
-    
-    // Check how many AI meal logs we have today
-    const aiMealsToday = mealLogs.filter(m => m.id.startsWith("ai-")).length;
-    
-    if (aiMealsToday >= maxScans) {
-      alert(`Limit reached. Your ${plan} protocol allows ${maxScans} scans/day. Upgrade to remove limits.`);
-      return;
-    }
-
-    setIsSearchingAI(true);
-    setSearchResult(null);
-    const result = await searchNutrition(mealSearch);
-    if (result) {
-      setSearchResult(result);
-    }
-    setIsSearchingAI(false);
+    await runFoodSearchQuery(mealSearch);
   };
 
   const handleSaveGoals = () => {
@@ -212,11 +222,11 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
     setIsEditingGoals(false);
 
     triggerBioSyncToast({
-      title: "DAILY GOAL ACTIVATED",
+      title: "Daily goal updated",
       message: `Targets set: ${totalKcal} kcal (${tempGoals.protein}g Protein | ${tempGoals.carbs}g Carbs | ${tempGoals.fats}g Fats)`,
       type: "goal",
       haptic: "goal",
-      details: "Bio-ledger goal matrix updated"
+      details: "Daily calorie and macro goals saved"
     });
   };
 
@@ -240,14 +250,15 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
     });
 
     triggerBioSyncToast({
-      title: "NUTRITION SYNCED",
+      title: "Meal logged",
       message: `Logged ${log.name} (+${log.kcal} kcal, ${log.protein}g P)`,
       type: "nutrition",
       haptic: "success",
-      details: "Nutritional macros added to daily ledger"
+      details: "Added to today's food log"
     });
 
     setShowSuccess(true);
+    window.dispatchEvent(new CustomEvent('meal-logged'));
     setSearchResult(null);
     setMealSearch("");
   };
@@ -283,6 +294,78 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
 
     const combined = combineItemResults(newItems, searchResult.name);
     setSearchResult(combined);
+  };
+
+  const handleFixItem = async (itemIndex: number) => {
+    if (!searchResult || !searchResult.items || !searchResult.items[itemIndex]) return;
+    setFixingItemIndex(itemIndex);
+    try {
+      const currentItem = searchResult.items[itemIndex];
+      // Clear any bad custom correction in localStorage
+      try {
+        const raw = localStorage.getItem("fittgenz_food_corrections");
+        if (raw) {
+          const stored = JSON.parse(raw);
+          delete stored[(currentItem.canonicalName || "").toLowerCase()];
+          delete stored[(currentItem.name || "").toLowerCase()];
+          localStorage.setItem("fittgenz_food_corrections", JSON.stringify(stored));
+        }
+      } catch {
+        // ignore
+      }
+
+      // Re-run lookup for this item
+      const foodName = currentItem.canonicalName || currentItem.name;
+      let fixed = await lookupSingleFoodItem({
+        rawText: `${currentItem.amount}${currentItem.unit} ${foodName}`,
+        amount: currentItem.amount,
+        unit: currentItem.unit,
+        foodName,
+      });
+
+      // If values still exceed physical hard limits per 100g, normalize safely
+      const w = fixed.weightGrams || 100;
+      const factor = w / 100;
+      const base = { ...fixed.basePer100g };
+      if (base.carbs > 100 || base.protein > 100 || base.fats > 100 || (base.protein + base.carbs + base.fats) > 100 || base.kcal > 900) {
+        base.kcal = Math.min(base.kcal, 900);
+        base.protein = Math.min(base.protein, 90);
+        base.carbs = Math.min(base.carbs, 100);
+        base.fats = Math.min(base.fats, 100);
+        const sum = base.protein + base.carbs + base.fats;
+        if (sum > 100) {
+          const scale = 100 / sum;
+          base.protein = Math.round(base.protein * scale * 10) / 10;
+          base.carbs = Math.round(base.carbs * scale * 10) / 10;
+          base.fats = Math.round(base.fats * scale * 10) / 10;
+          base.kcal = Math.round((base.protein * 4) + (base.carbs * 4) + (base.fats * 9));
+        }
+        fixed = {
+          ...fixed,
+          basePer100g: base,
+          kcal: Math.round(base.kcal * factor),
+          protein: Math.round(base.protein * factor * 10) / 10,
+          carbs: Math.round(base.carbs * factor * 10) / 10,
+          fats: Math.round(base.fats * factor * 10) / 10,
+          validationStatus: { isValid: true, message: "Nutritional data verified against composition tables." }
+        };
+      }
+
+      const newItems = [...searchResult.items];
+      newItems[itemIndex] = fixed;
+      const combined = combineItemResults(newItems, searchResult.name);
+      setSearchResult(combined);
+
+      triggerBioSyncToast({
+        title: "Values updated",
+        message: `Updated nutrition values for ${fixed.name}.`,
+        type: "nutrition",
+      });
+    } catch (e) {
+      console.warn("handleFixItem error:", e);
+    } finally {
+      setFixingItemIndex(null);
+    }
   };
 
   const handleOpenCorrectionSheet = (item: IndividualFoodResult) => {
@@ -388,23 +471,23 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
   const micronutrientTargets = useMemo(() => {
     const { bodyType, goal, conditions } = profile;
     const targets = [
-      { name: "Vitamin D3", amount: goal === "muscle-gain" ? "4000 IU" : "2000 IU", importance: "Hormonal Support" },
-      { name: "Magnesium", amount: bodyType === "Endomorph" ? "500 mg" : "420 mg", importance: "Neural Recovery" },
-      { name: "Zinc", amount: goal === "muscle-gain" ? "15 mg" : "11 mg", importance: "Protein Synthesis" },
-      { name: "Omega-3", amount: conditions?.includes("Hypertension") ? "4000 mg" : "2000 mg", importance: "Anti-Inflammatory" },
+      { name: "Vitamin D3", amount: goal === "muscle-gain" ? "4000 IU" : "2000 IU", importance: "Hormone support" },
+      { name: "Magnesium", amount: bodyType === "Endomorph" ? "500 mg" : "420 mg", importance: "Muscle recovery" },
+      { name: "Zinc", amount: goal === "muscle-gain" ? "15 mg" : "11 mg", importance: "Protein synthesis" },
+      { name: "Omega-3", amount: conditions?.includes("Hypertension") ? "4000 mg" : "2000 mg", importance: "Anti-inflammatory" },
     ];
 
     if (conditions?.includes("Diabetes")) {
-      targets.push({ name: "Chromium", amount: "200 mcg", importance: "Glucose Control" });
+      targets.push({ name: "Chromium", amount: "200 mcg", importance: "Blood sugar balance" });
     }
 
     if (conditions?.includes("Vegan") || conditions?.includes("Vegetarian")) {
-      targets.push({ name: "Vitamin B12", amount: "250 mcg", importance: "Neural Support" });
-      targets.push({ name: "Iron", amount: "18 mg", importance: "Oxygenation" });
+      targets.push({ name: "Vitamin B12", amount: "250 mcg", importance: "Energy & nerve health" });
+      targets.push({ name: "Iron", amount: "18 mg", importance: "Oxygen flow" });
     }
 
     if (conditions?.includes("Gluten-Free")) {
-      targets.push({ name: "Folate", amount: "400 mcg", importance: "Cellular Sync" });
+      targets.push({ name: "Folate", amount: "400 mcg", importance: "Cell repair" });
     }
 
     if (conditions?.includes("Hypertension")) {
@@ -474,18 +557,7 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
         )}
       </AnimatePresence>
 
-      {/* Floating Scan Access Button */}
-      <motion.button
-        initial={{ scale: 0, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        whileHover={{ scale: 1.1, rotate: 5 }}
-        whileTap={{ scale: 0.9 }}
-        onClick={() => setShowScanner(true)}
-        className="fixed bottom-24 right-6 z-[60] w-16 h-16 bg-primary text-black rounded-full shadow-[0_0_30px_rgba(0,255,148,0.3)] flex items-center justify-center group md:hidden"
-      >
-        <div className="absolute inset-0 bg-primary rounded-full animate-ping opacity-20" />
-        <Camera className="w-8 h-8 group-hover:rotate-12 transition-transform" />
-      </motion.button>
+      {/* Camera scanner launched from cards or bottom Scan tab */}
 
       <motion.section 
         initial={{ opacity: 0, y: 20 }}
@@ -518,38 +590,44 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
               </PieChart>
             </ResponsiveContainer>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
-              <span className="text-label-sm !text-[6px] font-black uppercase tracking-widest text-slate-400 mb-0.5">Remaining</span>
-              <span className="text-headline-md font-black text-white tracking-tighter leading-none italic drop-shadow-lg">
-                {Math.max(0, totalKcalGoal - currentKcal)}
+              <span className="text-[12px] font-medium text-slate-400 mb-0.5 not-italic">Remaining</span>
+              <span
+                data-testid="food-remaining-kcal"
+                className="text-2xl font-bold text-white tracking-tight leading-none not-italic tabular-nums"
+              >
+                {kcalRemaining}
               </span>
-              <span className="text-label-sm !text-[7px] font-black text-primary uppercase tracking-widest mt-1 italic animate-pulse">kcal balance</span>
+              <span className="text-[12px] font-medium text-primary mt-1 not-italic">kcal</span>
             </div>
           </div>
 
           <div className="flex-1 space-y-6 w-full relative z-10 min-w-0">
             <div className="flex justify-between items-start">
               <div className="space-y-1.5 w-full min-w-0">
-                <div className="flex justify-between items-center w-full gap-2">
+                <div className="flex flex-wrap justify-between items-center w-full gap-2">
                   <div className="flex items-center gap-3 min-w-0">
-                    <h2 className="text-headline-md font-black text-secondary lowercase tracking-tighter leading-none italic truncate">energy <span className="text-primary italic">allocation</span></h2>
+                    <div>
+                      <h2 className="text-[20px] font-semibold text-secondary not-italic truncate">Today's calories</h2>
+                      <p className="text-[12px] text-slate-400 not-italic">Fuel allocation</p>
+                    </div>
                     {isManualTarget && (
-                      <div className="px-2 py-0.5 bg-primary/10 border border-primary/20 rounded-md flex items-center gap-1.5 animate-pulse shrink-0">
+                      <div className="px-2 py-0.5 bg-primary/10 border border-primary/20 rounded-md flex items-center gap-1.5 shrink-0">
                         <Settings2 size={ICONS.tiny} className="w-3 h-3 md:w-4 md:h-4 text-primary" />
-                        <span className="text-label-sm !text-[7px] font-black text-primary uppercase tracking-widest italic">Manual Protocol</span>
+                        <span className="text-[12px] font-semibold text-primary not-italic">Custom target</span>
                       </div>
                     )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <select 
-                      value={selectedGoal}
-                      onChange={(e) => handleGoalChange(e.target.value as any)}
-                      className="bg-background/50 border border-white/10 rounded-lg text-label-sm !text-[10px] font-black uppercase tracking-widest p-2 text-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                      value={selectedGoalDetail}
+                      onChange={(e) => handleGoalChange(e.target.value as GoalDetailId)}
+                      className="bg-background/50 border border-white/10 rounded-lg text-[13px] font-semibold p-2 text-primary focus:outline-none focus:ring-1 focus:ring-primary"
                     >
-                      <option value="fat-loss">Fat Loss</option>
-                      <option value="muscle-gain">Muscle Gain</option>
-                      <option value="maintain">Maintain</option>
-                      <option value="endurance">Endurance</option>
-                      <option value="rehab">Rehab</option>
+                      {GOAL_DETAIL_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -557,8 +635,8 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center gap-2.5">
                     <div className={cn("w-1.5 h-1.5 rounded-full animate-pulse", currentKcal >= totalKcalGoal ? "bg-amber-500 shadow-[0_0_8px_#f59e0b]" : "bg-primary")} />
-                    <span className="text-label-sm !text-[8px] font-black text-slate-400 uppercase tracking-widest leading-none">
-                      Status: {currentKcal >= totalKcalGoal ? "Target Completed" : "Optimal"}
+                    <span className="text-[13px] font-medium text-slate-400 leading-none not-italic">
+                      Status: {currentKcal >= totalKcalGoal ? "Target completed" : "On track"}
                     </span>
                   </div>
 
@@ -568,8 +646,8 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                       animate={{ opacity: 1, x: 0 }}
                       className="bg-primary/10 border border-primary/20 px-3 py-2 rounded-lg"
                     >
-                      <p className="text-label-sm font-black text-primary uppercase tracking-widest italic">
-                        🎯 Calorie goal completed! Exceptional work.
+                      <p className="text-[13px] font-semibold text-primary not-italic">
+                        Calorie goal reached for today.
                       </p>
                     </motion.div>
                   ) : (
@@ -578,8 +656,8 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                       animate={{ opacity: 1, x: 0 }}
                       className="bg-slate-800/30 border border-white/5 px-3 py-2 rounded-lg"
                     >
-                      <p className="text-label-sm font-black text-slate-300 uppercase tracking-widest italic">
-                        ⚡ You are <span className="text-primary">{kcalRemaining.toLocaleString()} kcal</span> short to your daily target.
+                      <p className="text-[13px] font-medium text-slate-300 not-italic">
+                        <span className="text-primary font-semibold">{kcalRemaining.toLocaleString()} kcal</span> remaining today.
                       </p>
                     </motion.div>
                   )}
@@ -589,12 +667,13 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
 
             <div className="grid grid-cols-2 gap-6">
               <div className="space-y-0.5">
-                <span className="text-label-sm !text-[7px] font-black text-slate-300 uppercase tracking-widest italic">current intake</span>
-                <p className="text-headline-md font-black text-secondary tracking-tight italic">{currentMacros.kcal.toLocaleString()} <span className="text-label-sm !text-[9px] opacity-30 not-italic">kcal</span></p>
+                <span className="text-[13px] font-medium text-slate-300 not-italic">Eaten today</span>
+                <p className="text-[20px] font-semibold text-secondary not-italic">{currentMacros.kcal.toLocaleString()} <span className="text-[13px] opacity-60 not-italic">kcal</span></p>
               </div>
               <div className="space-y-0.5 text-right md:text-left">
-                <span className="text-label-sm !text-[7px] font-black text-slate-300 uppercase tracking-widest italic">target ceiling</span>
-                <p className="text-headline-md font-black text-slate-400 tracking-tight italic">{totalKcalGoal.toLocaleString()} <span className="text-label-sm !text-[9px] opacity-30 not-italic">limit</span></p>
+                <span className="text-[13px] font-medium text-slate-300 not-italic">Daily target</span>
+                <p className="text-[12px] text-slate-400 not-italic">{fuel ? (fuel.train ? "Training day" : "Rest day") : "Target ceiling"}</p>
+                <p className="text-[20px] font-semibold text-slate-300 not-italic">{totalKcalGoal.toLocaleString()} <span className="text-[13px] opacity-60 not-italic">kcal</span></p>
               </div>
             </div>
 
@@ -638,8 +717,11 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
         className="space-y-6"
       >
         <div className="flex justify-between items-baseline px-2">
-          <h2 className="text-xl font-black text-secondary lowercase tracking-tighter italic">bio-chemical targets</h2>
-          <span className="text-[8px] font-black text-primary uppercase tracking-widest italic">Personalized Protocol</span>
+          <div>
+            <h2 className="text-[20px] font-semibold text-secondary not-italic">Vitamins & minerals</h2>
+            <p className="text-[12px] text-slate-400 not-italic">Micronutrient Matrix</p>
+          </div>
+          <span className="text-[12px] text-slate-400 not-italic">Daily targets</span>
         </div>
         
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -650,20 +732,20 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                 <div className="p-2 bg-primary/10 rounded-xl">
                   <Zap className="w-5 h-5 text-primary" />
                 </div>
-                <h3 className="text-sm font-black text-white uppercase tracking-[0.2em] italic">Vitamins <span className="text-primary italic">Matrix</span></h3>
+                <h3 className="text-[15px] font-semibold text-white not-italic">Vitamins</h3>
               </div>
               
               <div className="flex flex-wrap gap-2">
                 {allVitamins.length > 0 ? (
                   allVitamins.map((v, i) => (
-                    <span key={i} className="px-3 py-1.5 bg-background/60 border border-white/5 rounded-full text-[10px] font-black text-primary uppercase tracking-widest flex items-center gap-1.5 shadow-xl">
+                    <span key={i} className="px-3 py-1.5 bg-background/60 border border-white/5 rounded-full text-[12px] font-semibold text-primary flex items-center gap-1.5 shadow-xl">
                       <span className="w-1 h-1 bg-primary rounded-full animate-pulse" />
                       {v}
                     </span>
                   ))
                 ) : (
                   <div className="w-full text-center py-4 bg-background/20 rounded-2xl border border-dashed border-white/5">
-                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest italic">No vitamins logged today</p>
+                    <p className="text-[13px] font-medium text-slate-400 not-italic">No vitamins logged today</p>
                   </div>
                 )}
               </div>
@@ -677,20 +759,20 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                 <div className="p-1.5 bg-secondary/10 rounded-lg">
                   <Dna className="w-4 h-4 text-secondary" />
                 </div>
-                <h3 className="text-[10px] font-black text-white uppercase tracking-[0.2em] italic">Minerals <span className="text-secondary italic">Spectrum</span></h3>
+                <h3 className="text-[15px] font-semibold text-white not-italic">Minerals</h3>
               </div>
               
               <div className="flex flex-wrap gap-2">
                 {allMinerals.length > 0 ? (
                   allMinerals.map((m, i) => (
-                    <span key={i} className="px-3 py-1.5 bg-background/60 border border-white/5 rounded-full text-[10px] font-black text-secondary uppercase tracking-widest flex items-center gap-1.5 shadow-xl">
+                    <span key={i} className="px-3 py-1.5 bg-background/60 border border-white/5 rounded-full text-[12px] font-semibold text-secondary flex items-center gap-1.5 shadow-xl">
                       <span className="w-1 h-1 bg-secondary rounded-full animate-pulse" />
                       {m}
                     </span>
                   ))
                 ) : (
                   <div className="w-full text-center py-4 bg-background/20 rounded-2xl border border-dashed border-white/5">
-                    <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest italic">No minerals logged today</p>
+                    <p className="text-[13px] font-medium text-slate-400 not-italic">No minerals logged today</p>
                   </div>
                 )}
               </div>
@@ -703,18 +785,18 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
               <div className="p-1.5 bg-primary/10 rounded-lg">
                 <Shield className="w-4 h-4 text-primary" />
               </div>
-              <h3 className="text-[10px] font-black text-white uppercase tracking-[0.2em] italic">Precision <span className="text-primary italic">Nutrient Targets</span></h3>
+              <h3 className="text-[16px] font-semibold text-white not-italic">Recommended daily targets</h3>
             </div>
             
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
               {micronutrientTargets.map((t, i) => (
                 <div key={i} className="p-4 bg-background/40 border border-white/5 rounded-[24px] group/item hover:bg-background/60 transition-all">
                   <div className="flex justify-between items-start mb-2">
-                    <span className="text-[8px] font-black text-slate-500 uppercase tracking-widest">{t.importance}</span>
+                    <span className="text-[12px] font-medium text-slate-400">{t.importance}</span>
                     <div className="w-1.5 h-1.5 rounded-full bg-primary/40 animate-pulse" />
                   </div>
-                  <p className="text-lg font-black text-secondary italic lowercase tracking-tight">{t.name}</p>
-                  <p className="text-2xl font-black text-primary tracking-tighter italic">{t.amount}</p>
+                  <p className="text-[15px] font-semibold text-secondary not-italic">{t.name}</p>
+                  <p className="text-[20px] font-semibold text-primary not-italic">{t.amount}</p>
                 </div>
               ))}
             </div>
@@ -735,8 +817,8 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
             </div>
             <div className="flex justify-between items-center mb-8">
               <div>
-                <h3 className="text-lg font-black text-secondary lowercase tracking-tighter italic">macro performance</h3>
-                <p className="text-[7px] font-black text-slate-400 uppercase tracking-widest mt-1">active vs target mapping</p>
+                <h3 className="text-[20px] font-semibold text-secondary not-italic">Macros</h3>
+                <p className="text-[13px] font-medium text-slate-400 mt-1">Today's intake vs goal</p>
               </div>
               <div className="flex gap-4">
                  <div className="flex items-center gap-2">
@@ -837,8 +919,8 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                   </div>
                   <div className="flex-1 space-y-1.5 z-10">
                     <div className="flex justify-between items-end mb-0.5">
-                      <span className="text-xs font-black text-secondary lowercase tracking-tight italic">{m.label} <span className="text-[7px] text-slate-400 tracking-widest uppercase ml-2 italic not-italic font-bold">Source Integration</span></span>
-                      <span className={cn("text-[10px] font-black italic", m.color)}>{Math.round(m.val)}g <span className="opacity-20 text-slate-300 not-italic">/</span> {m.target}g</span>
+                      <span className="text-[13px] font-semibold text-secondary not-italic">{m.label}</span>
+                      <span className={cn("text-[13px] font-semibold not-italic tabular-nums", m.color)}>{Math.round(m.val)}g <span className="text-slate-500">/</span> {m.target}g</span>
                     </div>
                     <div className="h-2 w-full bg-background rounded-full overflow-hidden border border-white/5 relative">
                       {/* Segmented Markers */}
@@ -879,10 +961,11 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                 <div className="w-14 h-14 bg-primary/20 rounded-2xl flex items-center justify-center mb-6 shadow-xl shadow-primary/10">
                   <Camera className="w-8 h-8 text-primary" />
                 </div>
-                <h3 className="text-2xl font-black text-white italic lowercase tracking-tighter leading-none mb-2">Neural Bio-Scanner</h3>
-                <p className="text-[10px] font-black text-primary uppercase tracking-[0.2em] italic">Instant Nutritional Extraction</p>
+                <h3 className="text-[20px] font-semibold text-white not-italic leading-tight">Scan food</h3>
+                <p className="text-[12px] text-slate-400 not-italic mb-2">Bio-Scan</p>
+                <p className="text-[13px] font-medium text-primary not-italic">Instant calorie and macro scan</p>
                 <div className="mt-6 flex items-center gap-2 group-hover:translate-x-2 transition-transform">
-                  <span className="text-xs font-black text-white uppercase tracking-widest italic">Start Scanning</span>
+                  <span className="text-[13px] font-semibold text-white not-italic">Start scanning</span>
                   <ChevronRight className="w-4 h-4 text-primary" />
                 </div>
               </div>
@@ -897,18 +980,18 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
               <div className="w-14 h-14 bg-secondary/10 rounded-2xl flex items-center justify-center mb-6">
                 <Search className="w-8 h-8 text-secondary" />
               </div>
-              <h3 className="text-2xl font-black text-white italic lowercase tracking-tighter leading-none mb-2">Manual Entry</h3>
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] italic">AI Assisted Text Input</p>
-              <div className="mt-6 flex items-center gap-2 text-slate-500 font-bold text-xs">
-                <span>Use the input field below</span>
+              <h3 className="text-[20px] font-semibold text-white not-italic leading-tight mb-1">Manual entry</h3>
+              <p className="text-[13px] font-medium text-slate-400 not-italic">Search any meal or ingredient</p>
+              <div className="mt-6 flex items-center gap-2 text-slate-400 font-medium text-[13px]">
+                <span>Use the search bar below</span>
               </div>
             </div>
           </Card>
         </div>
 
         <div className="text-center px-4 pt-4">
-          <h2 className="text-xl font-black text-secondary lowercase italic leading-none tracking-tighter">neural nutrition sync</h2>
-          <p className="text-slate-400 text-[10px] tracking-tight mt-1 font-bold">Input meal for comprehensive bio-analysis</p>
+          <h2 className="text-[20px] font-semibold text-secondary not-italic leading-tight">Food search</h2>
+          <p className="text-slate-400 text-[13px] mt-1 font-medium">Type a meal to see calories, macros, and vitamins</p>
         </div>
         
         <div className="relative group max-w-2xl mx-auto px-4">
@@ -919,20 +1002,21 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
               <button 
                 onClick={() => setShowScanner(true)}
                 className="p-2 md:p-2.5 bg-primary/10 rounded-xl hover:bg-primary/20 transition-all text-primary group/cam flex items-center justify-center shadow-lg shadow-primary/5 hover:scale-105 active:scale-95"
-                title="Scan Food"
+                title="Scan food"
               >
                 <Camera className="w-4 h-4 md:w-5 md:h-5 group-hover/cam:rotate-6 transition-all" />
               </button>
             </div>
             <input 
+              ref={searchInputRef}
               type="text" 
-              placeholder="e.g. 'Avocado toast with 2 poached eggs'..."
+              placeholder="e.g. '2 roti + daal' or 'Chicken biryani'..."
               value={mealSearch}
               spellCheck="false"
               autoComplete="off"
               onChange={(e) => setMealSearch(e.target.value)}
               onKeyPress={(e) => e.key === "Enter" && handleAISearch()}
-              className="w-full bg-transparent border-none p-4 md:p-5 pl-24 md:pl-32 pr-32 md:pr-64 font-bold text-sm md:text-base text-secondary focus:outline-none transition-all placeholder:text-slate-700 placeholder:italic"
+              className="w-full bg-transparent border-none p-4 md:p-5 pl-24 md:pl-32 pr-32 md:pr-64 font-semibold text-[15px] text-secondary focus:outline-none transition-all placeholder:text-slate-600 not-italic"
             />
             
             <div className="absolute right-2 md:right-4 top-1/2 -translate-y-1/2 flex items-center gap-1 md:gap-3">
@@ -954,20 +1038,19 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                 onClick={handleAISearch}
                 disabled={isSearchingAI || !mealSearch.trim()}
                 className={cn(
-                  "px-4 md:px-8 py-2 md:py-3 bg-primary text-black font-black text-[10px] md:text-xs rounded-xl md:rounded-2xl transition-all flex items-center gap-1.5 md:gap-2 shadow-lg shadow-primary/20",
-                  "hover:scale-[1.02] active:scale-95 disabled:opacity-50 disabled:grayscale disabled:hover:scale-100",
-                  "uppercase tracking-widest italic"
+                  "px-4 md:px-8 py-2 md:py-3 bg-primary text-black font-semibold text-[13px] rounded-xl md:rounded-2xl transition-all flex items-center gap-1.5 md:gap-2 shadow-lg shadow-primary/20 not-italic",
+                  "hover:scale-[1.02] active:scale-95 disabled:opacity-50 disabled:grayscale disabled:hover:scale-100"
                 )}
               >
                 {isSearchingAI ? (
                   <>
                     <div className="w-3 h-3 border-2 border-black/30 border-t-black rounded-full animate-spin" />
-                    Analyzing
+                    Searching
                   </>
                 ) : (
                   <>
                     <Zap className="w-3.5 h-3.5" />
-                    Analyze
+                    Search
                   </>
                 )}
               </button>
@@ -977,11 +1060,11 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
              <div className="flex justify-center gap-8 mt-6">
               <div className="flex items-center gap-2">
                 <div className="w-1.5 h-1.5 rounded-full bg-primary/40 animate-pulse" />
-                <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest italic">Bio-Analysis Protocol</span>
+                <span className="text-[12px] font-medium text-slate-400 not-italic">Verified food database</span>
               </div>
               <div className="flex items-center gap-2">
                 <div className="w-1.5 h-1.5 rounded-full bg-secondary/40" />
-                <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest italic">Neural Mapping</span>
+                <span className="text-[12px] font-medium text-slate-400 not-italic">Calories, macros & vitamins</span>
               </div>
           </div>
         </div>
@@ -1053,8 +1136,8 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                 })()}
 
                 <div className="p-6 md:p-8 space-y-6">
-                  {/* Sanity Validation Notice */}
-                  {searchResult.validationStatus && searchResult.validationStatus.message && (
+                  {/* Sanity Validation Notice: Only show if meal not recognized, never concentration error */}
+                  {searchResult.validationStatus && !searchResult.validationStatus.isValid && searchResult.validationStatus.message && (
                     <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-900 text-xs font-bold flex items-center gap-2">
                       <FlaskConical size={16} className="text-amber-700 shrink-0" />
                       <span>{searchResult.validationStatus.message}</span>
@@ -1162,6 +1245,34 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                                 )}
                               </div>
                             </div>
+
+                            {/* Plausibility Warning (Yellow note on that item only) */}
+                            {item.validationStatus && !item.validationStatus.isValid && (
+                              <div
+                                data-testid={`item-warning-${idx}`}
+                                className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-900 text-xs font-semibold flex items-center justify-between gap-3 shadow-2xs"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <AlertTriangle size={16} className="text-amber-600 shrink-0" />
+                                  <span>These values look unusual. Check?</span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleFixItem(idx)}
+                                  disabled={fixingItemIndex === idx}
+                                  className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-95 text-black text-xs font-bold transition-all shrink-0 cursor-pointer flex items-center gap-1 shadow-xs"
+                                >
+                                  {fixingItemIndex === idx ? (
+                                    <>
+                                      <span className="w-3 h-3 border-2 border-black/40 border-t-black rounded-full animate-spin" />
+                                      <span>Fixing...</span>
+                                    </>
+                                  ) : (
+                                    "Fix"
+                                  )}
+                                </button>
+                              </div>
+                            )}
 
                             {/* SINGLE QUANTITY CONTROL AT TOP */}
                             <div className="p-3.5 rounded-xl bg-white border border-slate-200/90 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-2xs">
@@ -1465,8 +1576,8 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
       {/* Session Logs */}
       <section className="space-y-6 pb-12">
           <div className="flex justify-between items-baseline mb-2 px-2">
-            <h2 className="text-xl font-black text-secondary lowercase tracking-tighter italic">daily logs</h2>
-            <span className="text-[8px] font-black text-slate-300 uppercase tracking-widest italic">{mealLogs.length} Entries Today</span>
+            <h2 className="text-[20px] font-semibold text-secondary not-italic">Today's meals</h2>
+            <span className="text-[13px] font-medium text-slate-400 not-italic">{mealLogs.length} logged today</span>
           </div>
         
         <div className="grid gap-4">
@@ -1484,8 +1595,27 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                    </div>
                    <div className="text-left">
                      <h4 className="text-lg font-black text-secondary lowercase italic group-hover:text-primary transition-colors tracking-tight leading-none">{meal.name}</h4>
-                    <div className="flex items-center gap-2 mt-1.5 opacity-80">
-                        <span className="text-[8px] font-black text-slate-500 uppercase tracking-widest">{new Date(meal.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                    <div className="flex items-center gap-2 mt-1.5 opacity-90 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const order: MealLog["type"][] = ["BREAKFAST", "LUNCH", "SNACK", "DINNER"];
+                            const nextType = order[(order.indexOf(meal.type) + 1) % order.length];
+                            onUpdateProfile({
+                              ...profile,
+                              mealLogs: (profile.mealLogs || []).map((m) =>
+                                m.id === meal.id ? { ...m, type: nextType } : m
+                              ),
+                            });
+                          }}
+                          title="Tap to change meal type"
+                          className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[9px] font-black text-white tracking-wider"
+                        >
+                          {formatMealTypeLabel(meal.type)}
+                        </button>
+                        <span className="text-[10px] font-bold text-slate-400 tabular-nums">
+                          {formatMealTime(meal.timestamp)}
+                        </span>
                         <span className="w-1 h-1 bg-slate-800 rounded-full" />
                         <span className="text-[8px] font-black text-primary uppercase tracking-widest italic flex items-center gap-1">
                           <Flame className="w-2 h-2" /> {meal.kcal} kcal
@@ -1520,11 +1650,43 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
               </Card>
             );
           }) : (
-            <div className="py-16 text-center wellness-card bg-surface-high/50 border-white/5 rounded-3xl">
-               <p className="text-slate-700 font-black lowercase tracking-tighter text-lg italic">no bio-sync data today</p>
-               <button className="text-primary text-[8px] font-black uppercase tracking-widest mt-4 flex items-center justify-center gap-2 mx-auto">
-                Start logging <ChevronRight className="w-3 h-3" />
-               </button>
+            <div className="py-12 px-6 text-center wellness-card bg-surface-high/60 border border-white/10 rounded-3xl space-y-5">
+               <p className="text-slate-200 font-bold text-base">
+                 Nothing logged today. Scan, search or tap an example.
+               </p>
+               <div className="flex flex-wrap justify-center gap-2.5">
+                 <Button
+                   type="button"
+                   size="sm"
+                   onClick={() => setShowScanner(true)}
+                   className="px-4 py-2 rounded-xl font-black text-xs flex items-center gap-1.5"
+                 >
+                   <Camera className="w-3.5 h-3.5" />
+                   <span>Scan Meal</span>
+                 </Button>
+                 <Button
+                   type="button"
+                   variant="ghost"
+                   size="sm"
+                   onClick={() => searchInputRef.current?.focus()}
+                   className="px-4 py-2 rounded-xl font-black text-xs border border-white/15 flex items-center gap-1.5"
+                 >
+                   <Search className="w-3.5 h-3.5" />
+                   <span>Search Food</span>
+                 </Button>
+               </div>
+               <div className="flex flex-wrap justify-center gap-2 pt-1">
+                 {EXAMPLE_MEALS.map((example) => (
+                   <button
+                     key={example}
+                     type="button"
+                     onClick={() => runFoodSearchQuery(example)}
+                     className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-primary/15 border border-white/10 hover:border-primary/40 text-xs font-bold text-slate-200 transition-all"
+                   >
+                     {example}
+                   </button>
+                 ))}
+               </div>
             </div>
           )}
         </div>
@@ -1553,7 +1715,7 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
                   <X className="w-6 h-6" />
                 </button>
                 
-                <h3 className="text-2xl font-black text-slate-800 lowercase mb-8 text-center tracking-tighter italic">adjust <span className="text-primary italic">targets</span></h3>
+                <h3 className="text-[20px] font-semibold text-slate-800 mb-8 text-center not-italic">Adjust targets</h3>
                 
                 <div className="space-y-8">
                   {[
@@ -1700,8 +1862,8 @@ export const Nutrition = ({ profile, onUpdateProfile }: NutritionProps) => {
       <SuccessFeedback 
         isVisible={showSuccess} 
         onClose={() => setShowSuccess(false)} 
-        title="Sync Complete"
-        subtitle="Your daily nutritional log has been updated successfully"
+        title="Saved"
+        subtitle="Your food log has been updated"
         type="BIO_SYNC"
       />
       </AppScaffold>

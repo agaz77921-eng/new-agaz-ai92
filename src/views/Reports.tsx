@@ -42,8 +42,8 @@ export const Reports = ({ profile, onUpdateProfile }: ReportsProps) => {
         const updatedReports = [report, ...currentReports].slice(0, 10);
         onUpdateProfile({ ...profile, reports: updatedReports });
       } catch (e: any) {
-        console.error("Neural analysis failed:", e);
-        setError(e.message || "NEURAL_SYNAPSE_FAILURE");
+        console.error("Report generation failed:", e);
+        setError(e.message || "Could not generate report");
       }
       setIsSyncing(false);
     }, 2000);
@@ -85,10 +85,10 @@ export const Reports = ({ profile, onUpdateProfile }: ReportsProps) => {
         transition={{ duration: 0.8 }}
         className="text-left mt-8 mb-16 border-l-[12px] border-primary pl-8 py-3"
       >
-        <h1 className="text-display-lg font-black text-secondary lowercase tracking-tighter leading-[0.85] mb-6">
-          wellness <span className="text-primary italic text-glow-primary">insights</span>
+        <h1 className="text-[20px] font-semibold text-secondary not-italic mb-2">
+          Weekly & monthly reports
         </h1>
-        <p className="text-body-md text-slate-200 font-bold lowercase tracking-tight">high-fidelity performance analysis <span className="text-slate-700 px-2">//</span> calibrated growth protocols.</p>
+        <p className="text-[15px] text-slate-300 font-normal not-italic">Track your calorie adherence, steps, and progress over time.</p>
       </motion.header>
 
       {/* Error Module */}
@@ -106,10 +106,10 @@ export const Reports = ({ profile, onUpdateProfile }: ReportsProps) => {
                 <ShieldAlert className="text-red-500 w-8 h-8" />
               </div>
               <div className="flex-1">
-                <p className="text-red-500 font-extrabold text-xs uppercase tracking-[0.4em] leading-none mb-2">Protocol Warning</p>
-                <p className="text-slate-300 font-bold text-base mt-2 leading-relaxed italic lowercase tracking-tight opacity-90">
+                <p className="text-red-500 font-semibold text-[15px] leading-none mb-2">Notice</p>
+                <p className="text-slate-300 font-normal text-[15px] mt-2 leading-relaxed not-italic">
                   {error === "INSUFFICIENT_DATA_FOR_REPORT" 
-                    ? "to provide meaningful insights, our system requires at least 3 active daily logs. please continue tracking your progress." 
+                    ? "Log at least 3 days of meals or workouts to unlock your first report." 
                     : error.toLowerCase()}
                 </p>
               </div>
@@ -193,8 +193,8 @@ export const Reports = ({ profile, onUpdateProfile }: ReportsProps) => {
           viewport={{ once: true }}
           className="flex items-center justify-between mt-24 pb-6 border-b border-white/5"
         >
-           <h2 className="text-3xl font-extrabold text-secondary lowercase tracking-tighter italic">verified reports</h2>
-           <span className="text-[11px] font-extrabold text-slate-400 uppercase tracking-[0.5em] italic">Historical Accuracy</span>
+           <h2 className="text-[20px] font-semibold text-secondary not-italic">Saved reports</h2>
+           <span className="text-[13px] font-medium text-slate-400 not-italic">History</span>
         </motion.div>
 
         {profile.reports && profile.reports.length > 0 ? (
@@ -224,41 +224,43 @@ export const Reports = ({ profile, onUpdateProfile }: ReportsProps) => {
                                {report.period === "WEEKLY" ? <Calendar className="w-10 h-10" /> : <TrendingUp className="w-10 h-10" />}
                              </div>
                              <div>
-                                <h4 className="text-4xl md:text-5xl font-extrabold text-secondary lowercase tracking-tighter leading-none mb-3 italic">{report.period.toLowerCase()} performance</h4>
-                                <p className="text-[12px] font-extrabold text-slate-400 tracking-[0.25em] uppercase flex items-center gap-3">
-                                   {report.startDate} <span className="text-primary animate-pulse italic font-black">//</span> {report.endDate}
+                                <h4 className="text-[20px] font-semibold text-secondary leading-snug mb-2 not-italic">
+                                  {report.period === "WEEKLY" ? "Weekly summary" : "Monthly summary"}
+                                </h4>
+                                <p className="text-[13px] text-slate-400 flex items-center gap-2 not-italic">
+                                   {report.startDate} <span className="text-primary font-semibold">–</span> {report.endDate}
                                 </p>
                              </div>
                           </div>
                           
-                          <div className="flex items-center gap-12 bg-surface-high p-8 rounded-[48px] shadow-2xl border border-white/5 backdrop-blur-xl">
+                          <div className="flex items-center gap-8 bg-surface-high p-6 rounded-3xl shadow-2xl border border-white/5 backdrop-blur-xl">
                              <div className="text-center group/stat">
-                                <p className="text-[11px] font-black text-slate-200 uppercase tracking-widest mb-3 group-hover/stat:text-primary transition-colors italic">ADHERENCE</p>
-                                <p className="text-5xl font-black text-secondary tracking-tighter leading-none italic">{Math.round(report.summary.avgNutritionCompliance)}%</p>
+                                <p className="text-[13px] font-medium text-slate-300 mb-2 group-hover/stat:text-primary transition-colors not-italic">Consistency</p>
+                                <p className="text-3xl font-bold text-secondary tracking-tight leading-none not-italic">{Math.round(report.summary.avgNutritionCompliance)}%</p>
                              </div>
-                             <div className="w-px h-12 bg-white/5 shadow-[0_0_10px_rgba(255,255,255,0.05)]" />
+                             <div className="w-px h-10 bg-white/10" />
                              <div className="text-center group/stat">
-                                <p className="text-[11px] font-black text-slate-200 uppercase tracking-widest mb-3 group-hover/stat:text-primary transition-colors italic">WEIGHT VAR</p>
+                                <p className="text-[13px] font-medium text-slate-300 mb-2 group-hover/stat:text-primary transition-colors not-italic">Weight change</p>
                                 <p className={cn(
-                                  "text-5xl font-black tracking-tighter leading-none italic",
-                                  report.summary.weightDelta <= 0 ? "text-primary text-glow-primary" : "text-amber-500"
+                                  "text-3xl font-bold tracking-tight leading-none not-italic",
+                                  report.summary.weightDelta <= 0 ? "text-primary" : "text-amber-500"
                                 )}>
-                                  {report.summary.weightDelta > 0 ? "+" : ""}{report.summary.weightDelta} <span className="text-sm uppercase not-italic opacity-40">kg</span>
+                                  {report.summary.weightDelta > 0 ? "+" : ""}{report.summary.weightDelta} <span className="text-[13px] font-normal text-slate-400">kg</span>
                                 </p>
                              </div>
                           </div>
                        </div>
 
                        {/* Insights Grid */}
-                       <div className="grid grid-cols-1 lg:grid-cols-12 gap-16 py-12 border-t border-white/5">
-                          <div className="lg:col-span-7 space-y-10">
-                             <div className="flex items-center gap-4 border-l-4 border-primary pl-6">
-                                <div className="p-3 bg-primary/10 border border-primary/20 rounded-2xl shadow-xl">
-                                  <Zap className="w-6 h-6 text-primary" />
+                       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 py-10 border-t border-white/5">
+                          <div className="lg:col-span-7 space-y-6">
+                             <div className="flex items-center gap-4 border-l-4 border-primary pl-5">
+                                <div className="p-2.5 bg-primary/10 border border-primary/20 rounded-xl">
+                                  <Zap className="w-5 h-5 text-primary" />
                                 </div>
-                                <span className="text-lg font-extrabold text-secondary lowercase tracking-tight italic opacity-90">Bio-Analysis Protocol</span>
+                                <span className="text-[16px] font-semibold text-secondary not-italic">Key insights</span>
                              </div>
-                             <div className="grid gap-6">
+                             <div className="grid gap-4">
                                {report.insights.map((insight, i) => (
                                  <motion.div 
                                    key={i} 
@@ -266,24 +268,24 @@ export const Reports = ({ profile, onUpdateProfile }: ReportsProps) => {
                                    whileInView={{ opacity: 1, x: 0 }}
                                    viewport={{ once: true }}
                                    transition={{ duration: 0.5, delay: i * 0.1 }}
-                                   className="flex gap-6 items-start p-8 bg-surface-high/50 border border-white/5 group/insight hover:bg-primary/5 hover:border-primary/20 transition-all duration-500 rounded-[36px] shadow-xl"
+                                   className="flex gap-4 items-start p-5 bg-surface-high/50 border border-white/5 group/insight hover:bg-primary/5 hover:border-primary/20 transition-all duration-300 rounded-2xl"
                                  >
-                                    <div className="h-2 w-2 rounded-full bg-primary mt-3 shrink-0 opacity-20 group-hover/insight:opacity-100 group-hover/insight:scale-150 transition-all shadow-[0_0_10px_#10b981]" />
-                                    <p className="text-lg font-bold text-slate-400 lowercase leading-relaxed italic group-hover:text-secondary transition-colors tracking-tight opacity-80 group-hover:opacity-100">{insight.toLowerCase()}</p>
+                                    <div className="h-2 w-2 rounded-full bg-primary mt-2 shrink-0" />
+                                    <p className="text-[15px] text-slate-300 leading-relaxed not-italic">{insight}</p>
                                  </motion.div>
                                ))}
                              </div>
                           </div>
 
-                          <div className="lg:col-span-5 space-y-12">
-                             <div className="space-y-8">
-                               <div className="flex items-center gap-4 border-l-4 border-accent pl-6">
-                                  <div className="p-3 bg-accent/10 border border-accent/20 rounded-2xl shadow-xl">
-                                    <Award className="w-6 h-6 text-accent" />
+                          <div className="lg:col-span-5 space-y-8">
+                             <div className="space-y-4">
+                               <div className="flex items-center gap-4 border-l-4 border-accent pl-5">
+                                  <div className="p-2.5 bg-accent/10 border border-accent/20 rounded-xl">
+                                    <Award className="w-5 h-5 text-accent" />
                                   </div>
-                                  <span className="text-lg font-extrabold text-secondary lowercase tracking-tight italic opacity-90">Achievement Milestones</span>
+                                  <span className="text-[16px] font-semibold text-secondary not-italic">Milestones</span>
                                </div>
-                               <div className="grid grid-cols-1 gap-4">
+                               <div className="grid grid-cols-1 gap-3">
                                   {report.achievements.map((ach, idx) => (
                                     <motion.div 
                                       key={ach} 
@@ -291,43 +293,40 @@ export const Reports = ({ profile, onUpdateProfile }: ReportsProps) => {
                                       whileInView={{ opacity: 1, scale: 1 }}
                                       viewport={{ once: true }}
                                       transition={{ duration: 0.5, delay: idx * 0.1 }}
-                                      className="p-6 bg-surface-high border border-white/5 rounded-[32px] flex items-center gap-5 hover:border-primary/20 hover:shadow-primary/5 transition-all duration-500 cursor-default group"
+                                      className="p-4 bg-surface-high border border-white/5 rounded-2xl flex items-center gap-4 hover:border-primary/20 transition-all duration-300 cursor-default group"
                                     >
-                                       <div className="w-10 h-10 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 group-hover:rotate-12 transition-transform shadow-xl">
-                                          <CheckCircle2 className="w-5 h-5 text-primary" />
+                                       <div className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
+                                          <CheckCircle2 className="w-4 h-4 text-primary" />
                                        </div>
-                                       <span className="text-sm font-extrabold text-slate-400 lowercase tracking-tight italic leading-snug group-hover:text-secondary transition-colors">{ach.toLowerCase()}</span>
+                                       <span className="text-[15px] text-slate-300 leading-snug not-italic">{ach}</span>
                                     </motion.div>
                                   ))}
                                </div>
                              </div>
                              
                              {/* Stats mini bar */}
-                             <div className="pt-12 border-t border-white/5 flex justify-between items-end gap-10">
+                             <div className="pt-8 border-t border-white/5 flex justify-between items-end gap-8">
                                 <div className="flex-1 group">
-                                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] mb-4 leading-none truncate italic">Energy Flux</p>
+                                   <p className="text-[13px] font-medium text-slate-400 mb-2 leading-none truncate not-italic">Calories burned</p>
                                    <div className="flex items-baseline gap-2">
-                                      <span className="text-5xl font-black text-secondary tracking-tighter leading-none italic group-hover:text-primary transition-colors">{report.summary.totalCalBurned.toLocaleString()}</span>
-                                      <span className="text-[12px] font-black text-slate-400 uppercase tracking-widest italic">Kcal</span>
+                                      <span className="text-3xl font-bold text-secondary tracking-tight leading-none not-italic">{report.summary.totalCalBurned.toLocaleString()}</span>
+                                      <span className="text-[13px] text-slate-400 not-italic">kcal</span>
                                    </div>
                                 </div>
                                 <div className="text-right flex-1 group">
-                                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] mb-4 leading-none truncate italic">Mass Velocity</p>
+                                   <p className="text-[13px] font-medium text-slate-400 mb-2 leading-none truncate not-italic">Average steps</p>
                                    <div className="flex items-baseline gap-2 justify-end">
-                                      <span className="text-5xl font-black text-secondary tracking-tighter leading-none italic group-hover:text-primary transition-colors">{Math.round(report.summary.avgSteps).toLocaleString()}</span>
-                                      <span className="text-[12px] font-black text-slate-400 uppercase tracking-widest italic">Steps</span>
+                                      <span className="text-3xl font-bold text-secondary tracking-tight leading-none not-italic">{Math.round(report.summary.avgSteps).toLocaleString()}</span>
+                                      <span className="text-[13px] text-slate-400 not-italic">steps</span>
                                    </div>
                                 </div>
                              </div>
                           </div>
                        </div>
                        
-                       <div className="mt-12 pt-10 border-t border-white/5 flex justify-between items-center text-slate-700">
-                          <div className="flex items-center gap-3">
-                             <div className="w-5 h-5 opacity-20 border border-current rounded" />
-                             <span className="text-[9px] font-black uppercase tracking-[0.4em] opacity-40">Protocol Signature: {report.id.slice(-16)}</span>
-                          </div>
-                          <span className="text-[9px] font-black uppercase tracking-[0.4em] italic opacity-20">System Core V9.1 // Verified Insight</span>
+                       <div className="mt-8 pt-6 border-t border-white/5 flex justify-between items-center text-slate-500">
+                          <span className="text-[12px] not-italic">Report ID: {report.id.slice(-12)}</span>
+                          <span className="text-[12px] not-italic">FittGenZ</span>
                        </div>
                     </div>
                   </Card>
@@ -353,12 +352,12 @@ export const Reports = ({ profile, onUpdateProfile }: ReportsProps) => {
                   <ShieldAlert className="text-amber-500/80 w-10 h-10 animate-pulse" />
                 </div>
              </div>
-             <h2 className="text-4xl font-extrabold text-secondary lowercase tracking-tighter mb-6 italic pr-4 pr-0 opacity-90">Insufficient Protocol Data</h2>
-             <p className="text-lg text-slate-500 font-bold lowercase tracking-tight max-w-md leading-relaxed mb-16 italic px-8 opacity-80">
-               our neural analytical engine requires a steady bio-stream of daily metrics to calibrate a professional performance baseline. continue your logs to initialize.
+             <h2 className="text-[20px] font-semibold text-secondary mb-4 not-italic">Not enough data yet</h2>
+             <p className="text-[15px] text-slate-400 font-normal max-w-md leading-relaxed mb-10 not-italic px-4">
+               Keep logging your daily meals and workouts for a few days to generate your weekly report.
              </p>
-             <Button onClick={() => handleGenerateReport("WEEKLY")} className="py-8 px-16 rounded-[32px] shadow-2xl shadow-primary/20 text-xl font-extrabold lowercase transition-all hover:px-24 duration-500 border-none">
-               Sync Performance Vector
+             <Button onClick={() => handleGenerateReport("WEEKLY")} className="py-4 px-8 rounded-[24px] shadow-2xl shadow-primary/20 text-[15px] font-semibold border-none">
+               Generate weekly report
              </Button>
           </motion.div>
         )}

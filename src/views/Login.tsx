@@ -21,12 +21,12 @@ export const Login = () => {
         
         <div className="space-y-12 text-center relative z-10">
           <div className="flex justify-center">
-            <Logo size="xl" className="flex-col !gap-10 items-center text-center italic" />
+            <Logo size="xl" className="flex-col !gap-10 items-center text-center not-italic" />
           </div>
 
           <div className="space-y-8 pt-4">
-            <p className="text-body-md font-bold text-slate-400 lowercase leading-relaxed tracking-tight italic">
-              Nutrition. Progress. Energy. <br/><span className="text-slate-500 italic opacity-80">Your professional wellness journey starts here.</span>
+            <p className="text-[15px] font-medium text-slate-300 leading-relaxed not-italic">
+              Nutrition. Progress. Energy. <br/><span className="text-slate-400 not-italic">Your wellness journey starts here.</span>
             </p>
             <Button 
               size="xl" 
@@ -36,7 +36,7 @@ export const Login = () => {
               <div className="bg-white/20 p-2 rounded-[14px]">
                 <LogIn size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6 text-white" />
               </div>
-              <span className="font-extrabold lowercase text-headline-md tracking-tighter">continue with google</span>
+              <span className="font-semibold text-[16px]">Continue with Google</span>
             </Button>
           </div>
 

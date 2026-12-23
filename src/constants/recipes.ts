@@ -120,8 +120,8 @@ export const ALL_RECIPES: Recipe[] = [
   },
   { 
     id: "5", 
-    title: "Mediterranean Salmon Matrix", 
-    desc: "Omega-3 rich protocol designed for optimal recovery and joint health.", 
+    title: "Mediterranean Salmon Plate", 
+    desc: "Omega-3 rich meal designed for muscle recovery and joint health.", 
     kcal: 480, 
     pro: "42g", 
     carbs: "15g",
@@ -148,8 +148,8 @@ export const ALL_RECIPES: Recipe[] = [
   },
   { 
     id: "6", 
-    title: "Overnight Oats Protocol", 
-    desc: "Strategic slow-release carbohydrate matrix for morning endurance.", 
+    title: "Protein Overnight Oats", 
+    desc: "Slow-release oats and protein for steady morning energy.", 
     kcal: 320, 
     pro: "25g", 
     carbs: "45g",
@@ -175,7 +175,7 @@ export const ALL_RECIPES: Recipe[] = [
   },
   { 
     id: "7", 
-    title: "Chicken Tikka Matrix", 
+    title: "Spiced Chicken Tikka", 
     desc: "Spiced lean protein with high satiety and metabolic thermogenic effect.", 
     kcal: 460, 
     pro: "52g", 
@@ -257,7 +257,7 @@ export const ALL_RECIPES: Recipe[] = [
   },
   { 
     id: "10", 
-    title: "Ancient Grain Power Matrix", 
+    title: "Ancient Grain Power Bowl", 
     desc: "Buckwheat and farro complex for sustained glycogen availability.", 
     kcal: 440, 
     pro: "18g", 
@@ -283,7 +283,7 @@ export const ALL_RECIPES: Recipe[] = [
   },
   { 
     id: "11", 
-    title: "Wild Cod & Grell Protocol", 
+    title: "Wild Cod & Greens", 
     desc: "Lean white fish for rapid protein absorption with zero inflammation.", 
     kcal: 310, 
     pro: "45g", 

@@ -1,6 +1,6 @@
 
 /**
- * Responsive Scaling Utility for Fitthenz
+ * Responsive Scaling Utility for FittGenZ
  * Base width: 375px (standard mobile)
  */
 

@@ -1,5 +1,5 @@
 import React, { ErrorInfo, ReactNode } from "react";
-import { Logo } from "./Logo";
+import { resetFittGenzData } from "../lib/safeStorage";
 
 interface Props {
   children: ReactNode;
@@ -15,7 +15,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
   public state: State = {
     hasError: false,
     error: null,
-    errorInfo: null
+    errorInfo: null,
   };
 
   private static globalErrorHandler: ((event: ErrorEvent) => void) | null = null;
@@ -29,24 +29,34 @@ export class ErrorBoundary extends React.Component<Props, State> {
     console.error("Uncaught React Error inside FittGenZ App:", error, errorInfo);
     this.setState({
       error,
-      errorInfo
+      errorInfo,
     });
   }
 
   public componentDidMount() {
-    // Also catch global unhandled runtime exceptions in WebViews
+    // Catch global unhandled runtime exceptions in WebViews / browsers
     ErrorBoundary.globalErrorHandler = (event: ErrorEvent) => {
-      console.error("Global window error caught:", event.error);
+      console.error("Global window error caught:", event.error || event.message);
       this.setState({
         hasError: true,
-        error: event.error || new Error(event.message || "Unknown window error")
+        error: event.error || new Error(event.message || "Unknown window error"),
       });
     };
 
     ErrorBoundary.globalPromiseHandler = (event: PromiseRejectionEvent) => {
-      console.warn("Global promise rejection handled gracefully:", event.reason);
-      if (typeof event.preventDefault === "function") {
-        event.preventDefault();
+      console.warn("Global promise rejection caught:", event.reason);
+      // If dynamic import failed, also display error boundary instead of blank screen
+      if (
+        event.reason &&
+        typeof event.reason.message === "string" &&
+        (event.reason.message.includes("dynamically imported module") ||
+          event.reason.message.includes("ChunkLoadError") ||
+          event.reason.message.includes("Failed to fetch"))
+      ) {
+        this.setState({
+          hasError: true,
+          error: event.reason instanceof Error ? event.reason : new Error(String(event.reason)),
+        });
       }
     };
 
@@ -64,94 +74,73 @@ export class ErrorBoundary extends React.Component<Props, State> {
   }
 
   private handleReload = () => {
-    // Clear localStorage values if they might be causing a crash loop
-    try {
-      const savedProfile = localStorage.getItem("fittgenz_profile");
-      if (savedProfile) {
-        // If profile parsing was the cause, we'll want a safe way to recover
-        console.warn("Retrying with temporary state isolation...");
-      }
-    } catch (e) {
-      // Ignored
-    }
     window.location.reload();
   };
 
-  private handleResetAndReload = () => {
-    try {
-      localStorage.removeItem("fittgenz_profile");
-      localStorage.removeItem("fittgenz_mock_user");
-    } catch (e) {
-      // Ignored
-    }
+  private handleResetAppData = () => {
+    resetFittGenzData();
     window.location.reload();
   };
 
   public render() {
     if (this.state.hasError) {
-      const errorMessage = this.state.error?.message || "Unknown neural-link fault";
-      const errorStack = this.state.error?.stack || "";
+      const errorMessage =
+        this.state.error?.message ||
+        (typeof this.state.error === "string" ? this.state.error : "Unknown runtime error");
 
       return (
-        <div id="error-boundary-root" className="min-h-screen bg-[#0d0f12] text-white flex flex-col justify-between p-6 font-mono selection:bg-[#3B82F6]">
-          {/* Top Info Header */}
-          <div className="flex justify-between items-center border-b border-white/10 pb-4">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
-              <span className="text-[10px] uppercase tracking-widest text-red-500 font-bold">SYSTEM_HALT // CRITICAL_EXCEPTION</span>
-            </div>
-            <span className="text-[9px] opacity-40">REF: FITTGENZ-RELEASE</span>
-          </div>
-
-          {/* Main Error Details card */}
-          <div className="my-auto max-w-xl mx-auto w-full space-y-6">
-            <div className="flex flex-col items-center gap-2 mb-4">
-              <Logo size="lg" />
-              <div className="text-[10px] tracking-[0.4em] uppercase text-emerald-400 font-bold mt-2">
-                RECOVERY_PROTOCOL_v1.0
+        <div
+          id="error-boundary-root"
+          className="min-h-screen bg-[#0A0C10] text-white flex items-center justify-center p-4 selection:bg-emerald-500 font-sans"
+        >
+          {/* Dark card: Kuch ghalat ho gaya */}
+          <div className="bg-[#141820] border border-white/10 rounded-3xl p-6 md:p-8 max-w-md w-full shadow-2xl space-y-6">
+            <div className="flex items-center justify-between border-b border-white/5 pb-4">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse" />
+                <span className="text-xs font-semibold text-slate-400 tracking-wider uppercase">FittGenZ</span>
               </div>
+              <span className="text-[11px] text-slate-500 font-mono">v1.2</span>
             </div>
 
-            <div className="bg-[#14181f] border-2 border-red-500/30 p-5 rounded-lg space-y-4">
-              <h1 className="text-sm font-bold text-red-400 uppercase tracking-wider">
-                ► BIOLOGICAL_SYNC_FAILED
+            <div className="space-y-2">
+              <h1 className="text-2xl font-bold text-white tracking-tight not-italic">
+                Kuch ghalat ho gaya
               </h1>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                The application encountered an unexpected runtime fault. To prevent data corruption, FittGenZ has isolated the neural threads.
+              <p className="text-sm text-slate-300 leading-relaxed not-italic">
+                FittGenZ ko chalane mein aik ghair mutawaqqa masla pesh aaya. App ko reload karein ya app data reset karein.
               </p>
-
-              <div className="border border-white/5 bg-[#0a0c0f] p-3 rounded font-mono text-[11px] text-red-300 overflow-x-auto max-h-[160px] whitespace-pre-wrap">
-                <span className="font-bold text-red-500">ERROR_MSG:</span> {errorMessage}
-                {errorStack && (
-                  <div className="mt-2 pt-2 border-t border-white/5 opacity-50 text-[10px] select-text">
-                    {errorStack.substring(0, 300)}...
-                  </div>
-                )}
-              </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-3">
+            {/* Error text box */}
+            <div className="bg-[#0A0C10] border border-white/10 rounded-xl p-3.5 space-y-1">
+              <div className="text-[11px] font-bold text-amber-400 uppercase tracking-wider">
+                Error details
+              </div>
+              <p className="font-mono text-xs text-red-300 break-words whitespace-pre-wrap max-h-32 overflow-y-auto">
+                {errorMessage}
+              </p>
+            </div>
+
+            {/* Two Action Buttons: Reload and Reset app data */}
+            <div className="flex flex-col sm:flex-row gap-3 pt-2">
               <button
+                type="button"
                 id="btn-error-reload"
                 onClick={this.handleReload}
-                className="flex-1 bg-[#3B82F6] hover:bg-[#2563EB] text-black font-black uppercase text-xs tracking-wider py-3 px-4 rounded transition-all duration-150 cursor-pointer text-center"
+                className="flex-1 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-black font-bold text-sm py-3.5 px-4 rounded-xl transition-all shadow-lg shadow-emerald-500/20 cursor-pointer text-center not-italic"
               >
-                RE-SYNC SYSTEM (RELOAD)
+                Reload
               </button>
               <button
+                type="button"
                 id="btn-error-reset"
-                onClick={this.handleResetAndReload}
-                className="flex-1 border border-white/20 hover:border-red-500 hover:text-red-400 text-slate-300 font-black uppercase text-xs tracking-wider py-3 px-4 rounded transition-all duration-150 cursor-pointer text-center"
+                onClick={this.handleResetAppData}
+                className="flex-1 bg-white/5 hover:bg-red-500/20 hover:text-red-300 border border-white/10 hover:border-red-500/40 text-slate-300 font-bold text-sm py-3.5 px-4 rounded-xl transition-all active:scale-95 cursor-pointer text-center not-italic"
               >
-                CLEAR CACHE & REBOOT
+                Reset app data
               </button>
             </div>
-          </div>
-
-          {/* Footer branding */}
-          <div className="border-t border-white/5 pt-4 flex flex-col sm:flex-row justify-between items-center gap-2 text-[9px] text-slate-500 uppercase tracking-widest">
-            <span>© FittGenZ Neural Core</span>
-            <span>All systems offline</span>
           </div>
         </div>
       );

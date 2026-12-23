@@ -245,10 +245,10 @@ export const BioIntelligence: React.FC<BioIntelligenceProps> = ({ profile, onUpd
       
       if (!isLogged) {
         const pool: Record<string, string> = {
-          "VITAMIN B12": "Low signals for B12 detected. Vital for nerve function and DNA synthesis. Protocol: Sublingual methylcobalamin if intake from animal sources is deficient.",
-          "VITAMIN D3": "Minimal solar synthesis detected in logs. Consider bio-available liquid supplementation (D3 + K2) to optimize hormonal performance and bone density.",
-          "VITAMIN C": "Collagen synthesis markers and stress regulation at risk due to Vit C deficit. Recommended: 500mg Liposomal Vitamin C during high cortisol / training cycles.",
-          "MAGNESIUM": "Log data suggests sub-optimal magnesium levels. This may impact neural recovery speed and muscle cramping. Protocol: 400mg Magnesium Bisglycinate post-training.",
+          "VITAMIN B12": "Low B12 detected. Important for nerve function and energy. Consider sublingual B12 if intake from animal foods is low.",
+          "VITAMIN D3": "Minimal sun-vitamin intake detected in logs. Consider vitamin D3 + K2 for bone and hormone support.",
+          "VITAMIN C": "Vitamin C intake looks low. Aim for citrus, peppers, or 500mg vitamin C to support recovery.",
+          "MAGNESIUM": "Log data suggests low magnesium levels, which can affect sleep and muscle recovery. Tip: 400mg Magnesium Glycinate after training.",
           "ZINC": "Zinc intake signals are below target for muscle synthesis. Vital for testosterone support. Recommended: Increase intake of red meat, oysters or pumpkin seeds.",
           "IRON": "Oxygen transport capacity may be limited due to iron deficit under your current volume. Consider paired intake with Vitamin C for optimized bioavailability.",
           "OMEGA-3": "Metabolic inflammation markers elevated due to Omega-3 deficit. Strategic intake of EPA/DHA required for cellular membrane fluidity and brain function.",
@@ -294,15 +294,16 @@ export const BioIntelligence: React.FC<BioIntelligenceProps> = ({ profile, onUpd
         animate={{ opacity: 1, y: 0 }}
         className="text-center"
       >
-        <div className="inline-flex items-center gap-3 px-6 py-2 bg-primary/10 border border-primary/20 rounded-full mb-6">
-          <Dna size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5 text-primary animate-pulse" />
-          <span className="text-label-sm !text-[10px] font-black text-primary uppercase tracking-[0.4em] italic">Genetic Matrix Analysis</span>
+        <div className="inline-flex items-center gap-3 px-5 py-2 bg-primary/10 border border-primary/20 rounded-full mb-4">
+          <Dna size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5 text-primary" />
+          <span className="text-[12px] font-medium text-primary not-italic">Daily micronutrient targets</span>
         </div>
-        <h1 className="text-display-lg font-black text-secondary lowercase tracking-tighter leading-[0.85] mb-6 italic">
-          bio <span className="text-primary italic text-glow-primary">intelligence</span>
+        <h1 className="text-[20px] font-semibold text-secondary not-italic mb-1">
+          Vitamins & minerals
         </h1>
-        <p className="text-body-md font-bold lowercase tracking-tight max-w-2xl mx-auto text-slate-200">
-          Precision micronutrient protocols calibrated to your <span className="text-primary">{profile.bodyType || "Neural"}</span> morphology and <span className="text-primary">{profile.goal.replace('-', ' ')}</span> objectives.
+        <p className="text-[12px] text-slate-400 not-italic mb-3">Micronutrient Matrix</p>
+        <p className="text-[15px] font-normal max-w-2xl mx-auto text-slate-300 not-italic">
+          Daily vitamin and mineral goals tailored to your {profile.bodyType || "body"} profile and {profile.goal.replace('-', ' ')} goal.
         </p>
       </motion.header>
 
@@ -365,8 +366,8 @@ export const BioIntelligence: React.FC<BioIntelligenceProps> = ({ profile, onUpd
             className="space-y-6"
           >
             <div className="flex justify-between items-baseline px-2">
-              <h2 className="text-xl font-black text-secondary lowercase tracking-tighter italic">Expert Insights</h2>
-              <span className="text-[8px] font-black text-primary uppercase tracking-widest italic animate-pulse">Neural Alert</span>
+              <h2 className="text-[20px] font-semibold text-secondary not-italic">Nutrition alerts</h2>
+              <span className="text-[13px] font-medium text-primary not-italic">Check these gaps</span>
             </div>
             
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -379,10 +380,10 @@ export const BioIntelligence: React.FC<BioIntelligenceProps> = ({ profile, onUpd
                     </div>
                     <div className="space-y-2">
                       <div className="flex items-center gap-2">
-                        <h4 className="text-[10px] font-black text-primary uppercase tracking-[0.2em] italic">Correction Protocol: {item.micro}</h4>
+                        <h4 className="text-[13px] font-semibold text-primary not-italic">Tip: {item.micro}</h4>
                         <div className="w-1 h-1 bg-primary rounded-full animate-ping" />
                       </div>
-                      <p className="text-lg font-bold text-slate-200 lowercase italic leading-tight tracking-tight">
+                      <p className="text-[15px] font-normal text-slate-200 not-italic leading-relaxed">
                         {item.insight}
                       </p>
                     </div>
@@ -436,7 +437,7 @@ export const BioIntelligence: React.FC<BioIntelligenceProps> = ({ profile, onUpd
                   </div>
                   <div className="w-px h-12 bg-white/10" />
                   <div className="flex-1">
-                    <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-2 italic">Primary Protocol</p>
+                    <p className="text-[13px] font-medium text-slate-400 mb-2 not-italic">Priority</p>
                     <div className="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
                        <motion.div 
                         initial={{ width: 0 }}
@@ -496,9 +497,9 @@ export const BioIntelligence: React.FC<BioIntelligenceProps> = ({ profile, onUpd
 
               <div className="relative z-10">
                 <div className="inline-flex px-4 py-2 bg-primary/10 border border-primary/20 rounded-full mb-8">
-                  <span className="text-[10px] font-black text-primary uppercase tracking-widest italic">{selectedMicro.category} Protocol</span>
+                  <span className="text-[13px] font-semibold text-primary not-italic">{selectedMicro.category.charAt(0) + selectedMicro.category.slice(1).toLowerCase()}</span>
                 </div>
-                <h2 className="text-6xl md:text-8xl font-black text-secondary lowercase tracking-tighter italic leading-none mb-8">{selectedMicro.name}</h2>
+                <h2 className="text-[20px] md:text-3xl font-semibold text-secondary not-italic mb-8">{selectedMicro.name}</h2>
                 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-12 mb-12">
                   <div className="space-y-6">
@@ -545,9 +546,9 @@ export const BioIntelligence: React.FC<BioIntelligenceProps> = ({ profile, onUpd
                    </div>
                    <button 
                     onClick={() => setSelectedMicro(null)}
-                    className="w-full md:w-auto px-12 py-6 bg-primary text-black font-black text-xl uppercase italic tracking-tighter rounded-[32px] hover:scale-105 active:scale-95 transition-all shadow-[0_20px_40px_rgba(16,185,129,0.3)]"
+                    className="w-full md:w-auto px-12 py-4 bg-primary text-black font-semibold text-[15px] not-italic rounded-[32px] hover:scale-105 active:scale-95 transition-all shadow-[0_20px_40px_rgba(16,185,129,0.3)]"
                    >
-                     Confirm Protocol
+                     Done
                    </button>
                 </div>
               </div>
@@ -577,9 +578,9 @@ export const BioIntelligence: React.FC<BioIntelligenceProps> = ({ profile, onUpd
 
               <div className="relative z-10 space-y-8">
                 <div className="space-y-4">
-                  <span className="text-[10px] font-black text-primary uppercase tracking-[0.4em] italic">Discovery Matrix {discoveryStep + 1}/{discoveryQuestions.length}</span>
-                  <h3 className="text-4xl font-black text-secondary lowercase tracking-tighter italic leading-none">{discoveryQuestions[discoveryStep].title}</h3>
-                  <p className="text-slate-400 font-bold lowercase italic">Select the profile that matches your baseline architecture.</p>
+                  <span className="text-[13px] font-semibold text-primary not-italic">Body type check ({discoveryStep + 1}/{discoveryQuestions.length})</span>
+                  <h3 className="text-[20px] font-semibold text-secondary not-italic leading-tight">{discoveryQuestions[discoveryStep].title}</h3>
+                  <p className="text-[15px] text-slate-400 font-normal not-italic">Choose the option that best matches you.</p>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4">

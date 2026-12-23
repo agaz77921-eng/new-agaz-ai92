@@ -27,15 +27,7 @@ export const MacroAnalytics: React.FC<MacroAnalyticsProps> = ({ profile, onBack 
   const [showGoalLines, setShowGoalLines] = useState(true);
   const [selectedDayIndex, setSelectedDayIndex] = useState<number | null>(null);
 
-  // Default goals fallback from profile
-  const goals = useMemo(() => {
-    return profile.dailyGoals || {
-      protein: 140,
-      carbs: 220,
-      fats: 65,
-      kcal: 2030
-    };
-  }, [profile.dailyGoals]);
+  const goals = profile.dailyGoals;
 
   // Construct 7-Day Historical Data
   const chartData = useMemo(() => {
@@ -78,9 +70,7 @@ export const MacroAnalytics: React.FC<MacroAnalyticsProps> = ({ profile, onBack 
           actualFats += Number(meal.fats || 0);
           actualKcal += Number(meal.kcal || 0);
         });
-      } else {
-        // Deterministic realistic baseline simulation for days without explicit logs
-        // Creates realistic 88%-108% variation around target goals
+      } else if (profile.isDemo) {
         const pseudoRandom = Math.sin((i + 1) * 3.7) * 0.12 + 0.95;
         actualProtein = Math.round(goals.protein * pseudoRandom);
         actualCarbs = Math.round(goals.carbs * (pseudoRandom * 0.98));
@@ -339,10 +329,10 @@ export const MacroAnalytics: React.FC<MacroAnalyticsProps> = ({ profile, onBack 
             <h3 className="text-lg font-black text-white flex items-center gap-2">
               <TrendingUp className="text-emerald-400 w-5 h-5" />
               {selectedMacro === "ALL" && "All Macro Intake (% of Profile Daily Target)"}
-              {selectedMacro === "PROTEIN" && "Daily Protein Intake vs 140g Target"}
-              {selectedMacro === "CARBS" && "Daily Carbohydrate Intake vs 220g Target"}
-              {selectedMacro === "FATS" && "Daily Fat Intake vs 65g Target"}
-              {selectedMacro === "CALORIES" && "Daily Energy Intake vs Calorie Target"}
+              {selectedMacro === "PROTEIN" && `Daily Protein Intake vs ${goals.protein}g Target`}
+              {selectedMacro === "CARBS" && `Daily Carbohydrate Intake vs ${goals.carbs}g Target`}
+              {selectedMacro === "FATS" && `Daily Fat Intake vs ${goals.fats}g Target`}
+              {selectedMacro === "CALORIES" && `Daily Energy Intake vs ${goals.kcal} kcal Target`}
             </h3>
             <p className="text-xs text-slate-400">
               Hover over data points to inspect grounded daily logs and delta variances

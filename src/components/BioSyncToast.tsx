@@ -126,8 +126,8 @@ export const BioSyncToast: React.FC = () => {
                   <span className={`text-xs md:text-sm font-black uppercase tracking-wider ${theme.titleColor}`}>
                     {toast.title}
                   </span>
-                  <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${theme.badgeBg} uppercase tracking-tight`}>
-                    BIO-SYNCED
+                  <span className={`text-[12px] font-semibold px-2 py-0.5 rounded-full border ${theme.badgeBg}`}>
+                    Saved
                   </span>
                 </div>
 

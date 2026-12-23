@@ -26,10 +26,12 @@ export interface RollingCaloricSummary {
 export const useRollingCaloricAverage = (
   profile: UserProfile,
   windowDays: number = 7,
-  displayRangeDays: number = 14
+  displayRangeDays: number = 14,
+  demoMode: boolean = false
 ): RollingCaloricSummary => {
   return useMemo(() => {
-    const dailyTarget = profile?.dailyGoals?.kcal || 2200;
+    const isDemoActive = Boolean(demoMode || profile?.isDemo);
+    const dailyTarget = profile.dailyGoals.kcal;
     const mealLogs: MealLog[] = profile?.mealLogs || [];
     const dailyLogs: DailyLog[] = profile?.dailyLogs || [];
 
@@ -72,9 +74,8 @@ export const useRollingCaloricAverage = (
       datesList.push({ rawDate, formattedDate });
     }
 
-    // Build timeline daily values with realistic defaults if user hasn't logged specific days
     const dailyValues: { rawDate: string; date: string; calories: number; protein: number }[] = datesList.map(
-      (item, index) => {
+      (item) => {
         const logged = caloriesByDate[item.rawDate];
         if (logged && logged.kcal > 0) {
           return {
@@ -85,11 +86,19 @@ export const useRollingCaloricAverage = (
           };
         }
 
-        // Deterministic realistic variance based on daily target if no logs exist for historical visualization
+        if (!isDemoActive) {
+          return {
+            rawDate: item.rawDate,
+            date: item.formattedDate,
+            calories: 0,
+            protein: 0,
+          };
+        }
+
         const seed = item.rawDate.split("-").reduce((acc, curr) => acc + parseInt(curr, 10), 0);
-        const varianceFactor = 0.88 + ((seed % 25) / 100); // 0.88 to 1.13 multiplier
+        const varianceFactor = 0.88 + ((seed % 25) / 100);
         const estimatedKcal = Math.round(dailyTarget * varianceFactor);
-        const estimatedProtein = Math.round((profile?.dailyGoals?.protein || 140) * varianceFactor);
+        const estimatedProtein = Math.round(profile.dailyGoals.protein * varianceFactor);
 
         return {
           rawDate: item.rawDate,

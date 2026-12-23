@@ -11,6 +11,8 @@ import { AppScaffold } from "../components/AppScaffold";
 import { ICONS } from "../constants";
 import { MacroGoalFilterCard } from "../components/MacroGoalFilterCard";
 import { ResponsiveImage } from "@/src/components/ResponsiveImage";
+import { getTodayMealLogs, getTodayEatenTotals, getRemainingKcal } from "@/src/lib/nutritionCalc";
+import { getMealTypeForDate } from "@/src/lib/mealTime";
 
 interface RecipesProps {
   profile: UserProfile;
@@ -29,36 +31,28 @@ export const Recipes = ({ profile, onUpdateProfile }: RecipesProps) => {
   const [macroFilter, setMacroFilter] = useState<'all' | 'fits-kcal' | 'fits-protein' | 'fits-carbs' | 'fits-fats' | 'fits-all'>('all');
   const [maxKcalOverride, setMaxKcalOverride] = useState<number | null>(null);
 
-  // Compute Today's Consumed and Target Goals
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
-
   const todayLogs = useMemo(() => {
-    return (profile.mealLogs || []).filter(log => log.timestamp && log.timestamp.startsWith(todayStr));
-  }, [profile.mealLogs, todayStr]);
+    return getTodayMealLogs(profile.mealLogs);
+  }, [profile.mealLogs]);
 
   const consumed = useMemo(() => {
-    return todayLogs.reduce((acc, log) => ({
-      kcal: acc.kcal + (log.kcal || 0),
-      protein: acc.protein + (log.protein || 0),
-      carbs: acc.carbs + (log.carbs || 0),
-      fats: acc.fats + (log.fats || 0),
-    }), { kcal: 0, protein: 0, carbs: 0, fats: 0 });
-  }, [todayLogs]);
+    return getTodayEatenTotals(profile.mealLogs);
+  }, [profile.mealLogs]);
 
   const targetGoals = useMemo(() => {
-    const p = profile.dailyGoals?.protein || 150;
-    const c = profile.dailyGoals?.carbs || 200;
-    const f = profile.dailyGoals?.fats || 65;
-    const k = profile.dailyGoals?.kcal || (p * 4 + c * 4 + f * 9);
+    const p = profile.dailyGoals.protein;
+    const c = profile.dailyGoals.carbs;
+    const f = profile.dailyGoals.fats;
+    const k = profile.dailyGoals.kcal;
     return { protein: p, carbs: c, fats: f, kcal: k };
   }, [profile.dailyGoals]);
 
   const remaining = useMemo(() => {
     return {
-      kcal: Math.max(0, targetGoals.kcal - consumed.kcal),
-      protein: Math.max(0, targetGoals.protein - consumed.protein),
-      carbs: Math.max(0, targetGoals.carbs - consumed.carbs),
-      fats: Math.max(0, targetGoals.fats - consumed.fats),
+      kcal: getRemainingKcal(targetGoals.kcal, consumed.kcal),
+      protein: Math.round(targetGoals.protein - consumed.protein),
+      carbs: Math.round(targetGoals.carbs - consumed.carbs),
+      fats: Math.round(targetGoals.fats - consumed.fats),
     };
   }, [targetGoals, consumed]);
 
@@ -96,7 +90,7 @@ export const Recipes = ({ profile, onUpdateProfile }: RecipesProps) => {
       protein: parseInt(recipe.pro),
       carbs: parseInt(recipe.carbs),
       fats: parseInt(recipe.fats),
-      type: "LUNCH", // Default or determine based on time
+      type: getMealTypeForDate(),
       timestamp: new Date().toISOString()
     };
 
@@ -382,10 +376,10 @@ export const Recipes = ({ profile, onUpdateProfile }: RecipesProps) => {
         transition={{ duration: 0.8 }}
         className="mb-8 text-left border-l-[12px] border-primary pl-10 py-4 relative z-10"
       >
-        <h1 className="text-display-lg font-black text-secondary tracking-tighter leading-[0.85] mb-6 lowercase italic">
-          culinary <span className="text-primary">fuel</span>
+        <h1 className="text-[20px] font-semibold text-secondary not-italic mb-2">
+          Recipes
         </h1>
-        <p className="text-body-md font-bold lowercase tracking-tight max-w-lg text-slate-300">chef-curated protocols calibrated for peak metabolic performance.</p>
+        <p className="text-[15px] font-normal text-slate-300 max-w-lg not-italic">Chef-curated recipes matched to your calorie and protein goals.</p>
         
         <div className="flex bg-white/5 backdrop-blur-xl border border-white/10 p-1.5 w-full md:w-fit mt-8 rounded-[28px] shadow-2xl">
           <button 
@@ -569,8 +563,8 @@ export const Recipes = ({ profile, onUpdateProfile }: RecipesProps) => {
         className="space-y-6"
       >
         <div className="flex justify-between items-baseline px-2">
-          <h2 className="text-xl font-black text-secondary lowercase tracking-tighter italic">instant portions</h2>
-          <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest italic">Rapid Bio-Sync</span>
+          <h2 className="text-[20px] font-semibold text-secondary not-italic">Quick adds</h2>
+          <span className="text-[13px] font-medium text-slate-400 not-italic">Fast calories</span>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {instantPortions.map((p, i) => (
@@ -613,9 +607,9 @@ export const Recipes = ({ profile, onUpdateProfile }: RecipesProps) => {
           </div>
           <div className="grid grid-cols-3 gap-12 sm:gap-20">
             {[
-              { val: "2,450", label: "kcal budget", color: "text-primary", icon: Flame },
-              { val: "185g", label: "protein fix", color: "text-secondary", icon: Zap },
-              { val: "210g", label: "carb source", color: "text-accent", icon: Scale },
+              { val: targetGoals.kcal.toLocaleString(), label: "kcal budget", color: "text-primary", icon: Flame },
+              { val: `${targetGoals.protein}g`, label: "protein fix", color: "text-secondary", icon: Zap },
+              { val: `${targetGoals.carbs}g`, label: "carb source", color: "text-accent", icon: Scale },
             ].map((item, idx) => (
               <motion.div 
                 key={item.label} 

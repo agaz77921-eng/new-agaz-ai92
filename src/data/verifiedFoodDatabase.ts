@@ -155,18 +155,34 @@ export const VERIFIED_FOOD_DATABASE: VerifiedFoodItem[] = [
     }
   },
   {
-    id: "ifct-chana",
+    id: "usda-chickpeas",
     canonicalName: "Chana / Chickpeas (Garbanzo Beans)",
     aliases: ["chana", "channa", "chickpeas", "chickpea", "kabuli chana", "kala chana", "cholay", "chole", "boiled chana"],
     category: "legumes",
-    source: "IFCT Database (Indian Food Composition Tables)",
+    source: "USDA FoodData Central",
     isVerified: true,
     hasDryCookedOption: true,
     allowedUnits: ["g", "cup", "plate"],
-    per100g: { kcal: 164, protein: 8.9, carbs: 27.0, fats: 2.6, fiber: 7.6 },
-    dryPer100g: { kcal: 364, protein: 19.0, carbs: 61.0, fats: 6.0, fiber: 17.0 },
-    cookedPer100g: { kcal: 164, protein: 8.9, carbs: 27.0, fats: 2.6, fiber: 7.6 },
+    per100g: { kcal: 164, protein: 8.8, carbs: 27.4, fats: 2.6, fiber: 7.6 },
+    dryPer100g: { kcal: 378, protein: 20.5, carbs: 63.0, fats: 6.1, fiber: 12.2 },
+    cookedPer100g: { kcal: 164, protein: 8.8, carbs: 27.4, fats: 2.6, fiber: 7.6 },
     microProfile: {
+      vitA_mcg: 13, vitC_mg: 1.3, vitD_mcg: 0, vitE_mg: 0.35, vitK_mcg: 4.0,
+      vitB1_mg: 0.12, vitB2_mg: 0.06, vitB3_mg: 0.5, vitB5_mg: 0.28, vitB6_mg: 0.14,
+      vitB7_mcg: 1.5, vitB9_mcg: 172, vitB12_mcg: 0,
+      calcium_mg: 49, iron_mg: 2.9, magnesium_mg: 48, phosphorus_mg: 168,
+      potassium_mg: 291, sodium_mg: 7, zinc_mg: 1.5, copper_mg: 0.35,
+      manganese_mg: 1.0, selenium_mcg: 3.7, fiber_g: 7.6, sugar_g: 4.8, satFat_g: 0.3, cholesterol_mg: 0
+    },
+    dryMicroProfile: {
+      vitA_mcg: 27, vitC_mg: 2.5, vitD_mcg: 0, vitE_mg: 0.77, vitK_mcg: 9.0,
+      vitB1_mg: 0.48, vitB2_mg: 0.21, vitB3_mg: 1.5, vitB5_mg: 0.85, vitB6_mg: 0.54,
+      vitB7_mcg: 3.2, vitB9_mcg: 557, vitB12_mcg: 0,
+      calcium_mg: 105, iron_mg: 6.2, magnesium_mg: 115, phosphorus_mg: 366,
+      potassium_mg: 718, sodium_mg: 24, zinc_mg: 3.4, copper_mg: 0.85,
+      manganese_mg: 2.2, selenium_mcg: 8.2, fiber_g: 12.2, sugar_g: 10.7, satFat_g: 0.6, cholesterol_mg: 0
+    },
+    cookedMicroProfile: {
       vitA_mcg: 13, vitC_mg: 1.3, vitD_mcg: 0, vitE_mg: 0.35, vitK_mcg: 4.0,
       vitB1_mg: 0.12, vitB2_mg: 0.06, vitB3_mg: 0.5, vitB5_mg: 0.28, vitB6_mg: 0.14,
       vitB7_mcg: 1.5, vitB9_mcg: 172, vitB12_mcg: 0,
@@ -322,6 +338,22 @@ export const VERIFIED_FOOD_DATABASE: VerifiedFoodItem[] = [
     dryPer100g: { kcal: 364, protein: 20.8, carbs: 60.0, fats: 5.6, fiber: 18.0 },
     cookedPer100g: { kcal: 130, protein: 7.4, carbs: 21.4, fats: 2.0, fiber: 6.0 },
     microProfile: {
+      vitA_mcg: 11, vitC_mg: 0.8, vitD_mcg: 0, vitE_mg: 0.3, vitK_mcg: 3.5,
+      vitB1_mg: 0.35, vitB2_mg: 0.08, vitB3_mg: 0.8, vitB5_mg: 0.3, vitB6_mg: 0.15,
+      vitB7_mcg: 1.3, vitB9_mcg: 165, vitB12_mcg: 0,
+      calcium_mg: 56, iron_mg: 4.8, magnesium_mg: 110, phosphorus_mg: 190,
+      potassium_mg: 780, sodium_mg: 6, zinc_mg: 1.4, copper_mg: 0.32,
+      manganese_mg: 0.8, selenium_mcg: 4.0, fiber_g: 6.0, sugar_g: 3.0, satFat_g: 0.2, cholesterol_mg: 0
+    },
+    dryMicroProfile: {
+      vitA_mcg: 28, vitC_mg: 2.0, vitD_mcg: 0, vitE_mg: 0.8, vitK_mcg: 9.5,
+      vitB1_mg: 0.95, vitB2_mg: 0.22, vitB3_mg: 2.2, vitB5_mg: 0.85, vitB6_mg: 0.42,
+      vitB7_mcg: 3.5, vitB9_mcg: 450, vitB12_mcg: 0,
+      calcium_mg: 152, iron_mg: 13.0, magnesium_mg: 300, phosphorus_mg: 518,
+      potassium_mg: 2125, sodium_mg: 16, zinc_mg: 3.8, copper_mg: 0.88,
+      manganese_mg: 2.2, selenium_mcg: 11.0, fiber_g: 18.0, sugar_g: 8.2, satFat_g: 0.5, cholesterol_mg: 0
+    },
+    cookedMicroProfile: {
       vitA_mcg: 11, vitC_mg: 0.8, vitD_mcg: 0, vitE_mg: 0.3, vitK_mcg: 3.5,
       vitB1_mg: 0.35, vitB2_mg: 0.08, vitB3_mg: 0.8, vitB5_mg: 0.3, vitB6_mg: 0.15,
       vitB7_mcg: 1.3, vitB9_mcg: 165, vitB12_mcg: 0,

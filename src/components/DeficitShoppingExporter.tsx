@@ -129,7 +129,7 @@ export const DeficitShoppingExporter: React.FC<DeficitShoppingExporterProps> = (
 
   const generateFormattedText = () => {
     let text = `=========================================\n`;
-    text += `🎯 BIO-SYNC DEFICIT RECOVERY SHOPPING LIST\n`;
+    text += `FITTGENZ SHOPPING LIST\n`;
     text += `Generated on: ${new Date().toLocaleDateString()} at ${new Date().toLocaleTimeString()}\n`;
     text += `=========================================\n\n`;
     text += `DAILY REMAINING DEFICIT SUMMARY:\n`;
@@ -152,7 +152,7 @@ export const DeficitShoppingExporter: React.FC<DeficitShoppingExporterProps> = (
     });
 
     text += `=========================================\n`;
-    text += `Exported from Bio-Sync AI Nutrition Ledger\n`;
+    text += `Exported from FittGenZ\n`;
     return text;
   };
 
@@ -178,15 +178,15 @@ export const DeficitShoppingExporter: React.FC<DeficitShoppingExporterProps> = (
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `BioSync_Deficit_Shopping_List_${new Date().toISOString().slice(0, 10)}.txt`;
+    link.download = `FittGenZ_Shopping_List_${new Date().toISOString().slice(0, 10)}.txt`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
 
     triggerBioSyncToast({
-      title: "SHOPPING LIST DOWNLOADED",
-      message: "File saved: BioSync_Deficit_Shopping_List.txt",
+      title: "Shopping list downloaded",
+      message: "File saved: FittGenZ_Shopping_List.txt",
       type: "goal",
       haptic: "scan",
       details: "Formatted text file ready for grocery run"

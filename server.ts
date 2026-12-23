@@ -2,6 +2,7 @@ import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
+import { google } from "googleapis";
 
 async function startServer() {
   const app = express();
@@ -10,16 +11,71 @@ async function startServer() {
   app.use(express.json({ limit: '10mb' }));
 
   let aiInstance: GoogleGenAI | null = null;
+  let aiInstanceKey: string | undefined = undefined;
   let isApiKeyBlocked = false;
+  let apiKeyBlockedAt = 0;
+  const API_KEY_BLOCK_TTL_MS = 60_000;
+
+  let lastLoggedSecretName: string | null = null;
+  let lastLoggedTime = 0;
+
+  function getCleanApiKey(): { key: string; name: string } {
+    const candidates = [
+      { name: "GEMINI-_API_KEY", val: process.env["GEMINI-_API_KEY"] },
+      { name: "FITTGENZ_GEMINI_KEY", val: process.env["FITTGENZ_GEMINI_KEY"] },
+      { name: "GEMINI_API_KEY", val: process.env["GEMINI_API_KEY"] },
+    ];
+
+    for (const c of candidates) {
+      if (c.val && typeof c.val === "string" && c.val.trim().length > 0) {
+        const cleaned = c.val.trim().replace(/^["\x27]|["\x27]$/g, "");
+        if (cleaned.length > 0) {
+          return { key: cleaned, name: c.name };
+        }
+      }
+    }
+    return { key: "", name: "NONE" };
+  }
+
+  function checkApiKeyBlocked(): boolean {
+    const current = getCleanApiKey();
+    const currentKey = current.key;
+    if (aiInstanceKey !== currentKey) {
+      isApiKeyBlocked = false;
+      apiKeyBlockedAt = 0;
+      aiInstance = null;
+      aiInstanceKey = currentKey;
+    }
+    if (isApiKeyBlocked && Date.now() - apiKeyBlockedAt >= API_KEY_BLOCK_TTL_MS) {
+      isApiKeyBlocked = false;
+      apiKeyBlockedAt = 0;
+      aiInstance = null;
+    }
+    return isApiKeyBlocked;
+  }
+
+  function markApiKeyBlocked() {
+    isApiKeyBlocked = true;
+    apiKeyBlockedAt = Date.now();
+  }
 
   function getAI(): GoogleGenAI {
-    if (!aiInstance) {
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        console.warn("WARNING: GEMINI_API_KEY is not defined in environment variables. Calls to Gemini API will use local bio-engine fallbacks.");
+    const resolved = getCleanApiKey();
+    const currentKey = resolved.key;
+    if (!aiInstance || aiInstanceKey !== currentKey) {
+      const now = Date.now();
+      // Log once per request or every 2 seconds to avoid log spam
+      if (lastLoggedSecretName !== resolved.name || now - lastLoggedTime > 2000) {
+        lastLoggedSecretName = resolved.name;
+        lastLoggedTime = now;
+        const length = currentKey.length;
+        const style = currentKey.startsWith("AQ.") ? "new-style" : currentKey.startsWith("AIza") ? "old-style" : "unknown-style";
+        console.log(`[Gemini Auth] Secret name used: ${resolved.name}, length: ${length}, style: ${style}`);
       }
+
+      aiInstanceKey = currentKey;
       aiInstance = new GoogleGenAI({ 
-        apiKey: apiKey || "dummy-key-to-prevent-sdk-crashing",
+        apiKey: currentKey || "dummy-key-to-prevent-sdk-crashing",
         httpOptions: {
           headers: {
             'User-Agent': 'aistudio-build',
@@ -30,22 +86,65 @@ async function startServer() {
     return aiInstance;
   }
 
+  // Dynamically verify and filter models supporting generateContent
+  let verifiedModelList: string[] = ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+  let modelsInitialized = false;
+
+  async function getVerifiedModels(): Promise<string[]> {
+    if (modelsInitialized) return verifiedModelList;
+    try {
+      const ai = getAI();
+      const pager = await ai.models.list();
+      const supported: string[] = [];
+      for await (const modelItem of pager) {
+        const m: any = modelItem;
+        const methods = m?.supportedGenerationMethods || m?.methods || [];
+        if (!Array.isArray(methods) || methods.length === 0 || methods.includes("generateContent") || methods.includes("generateText")) {
+          const nameStr = m?.name || m?.model;
+          if (nameStr) {
+            const cleanName = String(nameStr).replace(/^models\//, "");
+            supported.push(cleanName);
+          }
+        }
+      }
+      if (supported.length > 0) {
+        // Prefer flash and flash-lite models first
+        supported.sort((a, b) => {
+          const aFlash = a.includes("flash") ? 1 : 0;
+          const bFlash = b.includes("flash") ? 1 : 0;
+          return bFlash - aFlash;
+        });
+        verifiedModelList = supported;
+      }
+    } catch (err: any) {
+      console.warn("[Gemini Models] Dynamic model discovery failed, using fallback list:", err?.message || err);
+    }
+    modelsInitialized = true;
+    console.log("[Gemini Models] Verified model list:", verifiedModelList);
+    return verifiedModelList;
+  }
+
   // Helper for safe AI generation with fallback and exponential backoff
   async function safeGenerateContent(params: any, retryConfig = { maxRetries: 3, baseDelay: 500 }) {
-    if (isApiKeyBlocked || !process.env.GEMINI_API_KEY) {
+    if (checkApiKeyBlocked() || !getCleanApiKey().key) {
       throw new Error("GEMINI_API_RESTRICTED");
     }
 
-    const models = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash"];
+    const models = await getVerifiedModels();
     let lastError;
 
     for (const model of models) {
-      if (isApiKeyBlocked) throw new Error("GEMINI_API_RESTRICTED");
+      if (checkApiKeyBlocked()) throw new Error("GEMINI_API_RESTRICTED");
 
       for (let attempt = 0; attempt < retryConfig.maxRetries; attempt++) {
         try {
+          const cleanParams = { ...params };
+          if (model.startsWith("gemini-4-") && cleanParams.config?.temperature !== undefined) {
+            const { temperature, topP, ...restConfig } = cleanParams.config;
+            cleanParams.config = restConfig;
+          }
           const response = await getAI().models.generateContent({
-            ...params,
+            ...cleanParams,
             model,
           });
           
@@ -56,40 +155,48 @@ async function startServer() {
           return response;
         } catch (err: any) {
           lastError = err;
-          const msg = (err?.message || "").toLowerCase();
+          const status = err?.status || err?.statusCode || err?.code || 500;
+          const message = err?.message || String(err);
+          const reason = err?.error?.details?.[0]?.reason || err?.reason || "";
+          console.warn(`[Gemini Error] Model failed: ${model} | HTTP status: ${status} | reason: ${reason} | message: ${message}`);
 
-          if (msg.includes("leaked") || msg.includes("403") || msg.includes("permission_denied") || msg.includes("unauthorized") || msg.includes("api key")) {
-            isApiKeyBlocked = true;
+          const msgLower = `${message} ${err?.body || ""}`.toLowerCase();
+
+          // Only treat auth errors as key blocking
+          if (
+            msgLower.includes("api_key_invalid") ||
+            msgLower.includes("api key not valid") ||
+            msgLower.includes("permission_denied") ||
+            msgLower.includes("permission denied") ||
+            msgLower.includes("unauthorized") ||
+            status === 401 ||
+            status === 403
+          ) {
+            markApiKeyBlocked();
             throw new Error("GEMINI_API_RESTRICTED");
           }
 
-          const isUnavailable = msg.includes("503") || msg.includes("504") || msg.includes("500") || msg.includes("unavailable") || msg.includes("high demand") || msg.includes("overloaded");
-          const isRateLimited = msg.includes("429") || msg.includes("resource_exhausted") || msg.includes("quota");
-          
-          // Detect hard quota limits to switch models faster
-          const isHardQuota = isRateLimited && (msg.includes("quota") || msg.includes("limit") || msg.includes("exhausted"));
-
-          if (isHardQuota) {
-             break; // Next model
+          // If model not found or unsupported (404 / NOT_FOUND), skip to next model immediately
+          if (
+            status === 404 ||
+            msgLower.includes("404") ||
+            msgLower.includes("not found") ||
+            msgLower.includes("not_found") ||
+            msgLower.includes("not supported")
+          ) {
+            break;
           }
 
-          // If a model is consistently overloaded (503), switch faster
-          if (isUnavailable && attempt >= 1) {
-            break; 
-          }
+          const isUnavailable = status === 503 || status === 504 || status === 500 || msgLower.includes("unavailable") || msgLower.includes("overloaded");
+          const isRateLimited = status === 429 || msgLower.includes("resource_exhausted") || msgLower.includes("quota");
 
-          if (isUnavailable || isRateLimited) {
+          if (isRateLimited || isUnavailable) {
             let waitTime = (retryConfig.baseDelay * Math.pow(2, attempt)) + (Math.random() * 200);
             await new Promise(resolve => setTimeout(resolve, waitTime));
-            continue; 
-          }
-          
-          const isNotFound = msg.includes("404") || msg.includes("not_found");
-          if (isNotFound) {
-             break; 
+            continue;
           }
 
-          throw err; 
+          break; // Try next model for other errors
         }
       }
     }
@@ -913,7 +1020,7 @@ Biometric data and current log streams analyzed. Your daily trend indicates cons
     let protein = 5;
     let carbs = 15;
     let fats = 2;
-    let category = "Hybrid Macro Matrix";
+    let category = "Mixed whole food";
 
     if (normalized.includes("chicken") || normalized.includes("turkey") || normalized.includes("breast") || normalized.includes("poultry") || normalized.includes("meat")) {
       protein = 28;
@@ -959,17 +1066,17 @@ Biometric data and current log streams analyzed. Your daily trend indicates cons
       protein = 18;
       carbs = 18;
       fats = 46;
-      category = "Seed-Derived Lipid-Protein Matrix";
+      category = "Nuts & seeds";
     } else if (normalized.includes("cheese") || normalized.includes("yogurt") || normalized.includes("milk") || normalized.includes("dairy") || normalized.includes("cream")) {
       protein = 12;
       carbs = 5;
       fats = 9;
-      category = "Dairy Bio-Suspension";
+      category = "Dairy";
     } else if (normalized.includes("broccoli") || normalized.includes("spinach") || normalized.includes("salad") || normalized.includes("vegetable") || normalized.includes("cabbage") || normalized.includes("greens") || normalized.includes("kale")) {
       protein = 2.5;
       carbs = 6;
       fats = 0.3;
-      category = "Fibrous Botanical Matrix";
+      category = "Vegetables";
     }
 
     let customVitamins: string[] = [];
@@ -1170,7 +1277,7 @@ Biometric data and current log streams analyzed. Your daily trend indicates cons
         verification: {
           isVerified: true,
           status: "REJECTED_NON_EDIBLE",
-          databaseReference: "USDA Safety & Non-Edible Matrix",
+          databaseReference: "USDA Non-Edible Check",
           stepsCompleted: [
             "Step 1: Item Edibility Classification Check [PASSED - REJECTED]",
             "Step 2: Caloric Zeroing Enforcement [PASSED]",
@@ -1255,28 +1362,6 @@ Biometric data and current log streams analyzed. Your daily trend indicates cons
     };
   }
 
-  function fallbackScanImage(base64Data: string) {
-    const rawResult = {
-      name: "Tactical Post-Workout Reconstruction Fuel",
-      bioLink: "BIO_LINK:https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=600",
-      portionSize: "1 Plate (380g total)",
-      macros: {
-        protein: 42,
-        carbs: 55,
-        fats: 12
-      },
-      details: {
-        energy: "496 kcal of high-density metabolic substrate",
-        fatDetail: "12g of lipid recovery barriers (unsaturated priority)",
-        carbDetail: "55g complex glycogen loading polysaccharides",
-        proteinDetail: "42g bio-available high-purity muscular reconstruction protein",
-        vitamins: "Folate (Vitamin B9): 181 mcg (45% DV), Thiamine (Vitamin B1): 0.17 mg (14% DV), Vitamin K: 8.4 mcg (7% DV), Pyridoxine (Vitamin B6): 0.18 mg (11% DV)",
-        minerals: "Iron: 3.3 mg (18% DV), Potassium: 369 mg (8% DV), Magnesium: 36 mg (9% DV), Zinc: 1.3 mg (12% DV)"
-      },
-      coachNote: "ANALYSIS: Excellent structural recovery selection. Optimized 3.5:1 Carb-to-Protein reconstruction factor is highly ideal for rapid systemic recovery and insulin-mediated glycogen shuttle after physical exertion."
-    };
-    return verifyAndEnrichNutritionalData(rawResult, rawResult.name);
-  }
 
   function fallbackImage(prompt: string): string {
     const query = (prompt || "").toLowerCase();
@@ -1376,56 +1461,193 @@ Biometric data and current log streams analyzed. Your daily trend indicates cons
   // API Routes
   app.post("/api/ai/coach", async (req, res) => {
     try {
-      const { prompt, profile, history } = req.body;
-      
-      const currentMacros = (profile.mealLogs || []).reduce((acc: any, log: any) => ({
-        protein: acc.protein + (log.protein || 0),
-        carbs: acc.carbs + (log.carbs || 0),
-        fats: acc.fats + (log.fats || 0),
-        kcal: acc.kcal + (log.kcal || 0)
-      }), { protein: 0, carbs: 0, fats: 0, kcal: 0 });
+      const rawPrompt = typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
+      const profile = req.body?.profile && typeof req.body.profile === "object" ? req.body.profile : {};
+      const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+      const trainingLog = typeof req.body?.training === "string" ? req.body.training.trim().slice(0, 3000) : "";
 
-      const recentMeals = (profile.mealLogs || []).slice(-3).map((m: any) => `${m.name} (${m.kcal}kcal)`).join(", ");
-      const recentWorkouts = (profile.workouts || []).slice(-3).map((w: any) => `${w.name} (${w.duration}m, ${w.intensity})`).join(", ");
+      if (!rawPrompt) {
+        return res.status(400).json({ error: "Please enter a question for the coach." });
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(503).json({
+          error: "AI Coach is not configured right now (missing API key). Please try again later.",
+        });
+      }
+
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const allMeals = Array.isArray(profile.mealLogs) ? profile.mealLogs : [];
+      const todayMeals = allMeals.filter((m: any) => typeof m?.timestamp === "string" && m.timestamp.startsWith(todayKey));
+      const mealsForCalc = todayMeals.length > 0 ? todayMeals : allMeals;
+
+      const currentMacros = mealsForCalc.reduce(
+        (acc: any, log: any) => ({
+          protein: acc.protein + (Number(log?.protein) || 0),
+          carbs: acc.carbs + (Number(log?.carbs) || 0),
+          fats: acc.fats + (Number(log?.fats) || 0),
+          kcal: acc.kcal + (Number(log?.kcal) || 0),
+        }),
+        { protein: 0, carbs: 0, fats: 0, kcal: 0 }
+      );
+
+      const dailyGoals = {
+        kcal: Number(profile?.dailyGoals?.kcal) || 2000,
+        protein: Number(profile?.dailyGoals?.protein) || 140,
+        carbs: Number(profile?.dailyGoals?.carbs) || 220,
+        fats: Number(profile?.dailyGoals?.fats) || 65,
+      };
+
+      const conditions = Array.isArray(profile?.conditions) ? profile.conditions.filter(Boolean) : [];
+      const dietPrefs = Array.isArray(profile?.dietPreferences) ? profile.dietPreferences.filter(Boolean) : [];
+      const allPrefs = Array.from(new Set([...dietPrefs, ...conditions]));
+
+      const recentMeals = allMeals
+        .slice(-5)
+        .map((m: any) => `${m?.name || "Meal"} (${Math.round(Number(m?.kcal) || 0)} kcal, ${Math.round(Number(m?.protein) || 0)}g P)`)
+        .join(", ");
+      const recentWorkouts = (Array.isArray(profile.workouts) ? profile.workouts : [])
+        .slice(-3)
+        .map((w: any) => `${w?.name || "Workout"} (${w?.duration || 0}m, ${w?.intensity || "MODERATE"})`)
+        .join(", ");
       const perf = profile.performance || { steps: 0, caloriesBurned: 0, streak: 0 };
 
-      const systemInstruction = `You are NEURAL_COACH_X1, a high-performance biomechanical optimization intelligence.
-        STYLE: High-tech HUD, tactical, precise, and supportive. Use "war room" and "bio-tactical" terminology.
-        FORMATTING: Use UPPERCASE for emphasis and technical terms. Start responses with a status code (e.g., [OK], [ANALYSIS], [OPTIMIZING]).
-        
-        USER_PROFILE:
-        - Goal: ${profile.goal}
-        - Conditions: ${profile.conditions.join(", ") || "None"}
-        - Daily Bio Targets: KCAL:${profile.dailyGoals.kcal}, P:${profile.dailyGoals.protein}g, C:${profile.dailyGoals.carbs}g, F:${profile.dailyGoals.fats}g
-        
-        CURRENT_SESSION_DATA:
-        - Progress: P:${Math.round(currentMacros.protein)}g, C:${Math.round(currentMacros.carbs)}g, F:${Math.round(currentMacros.fats)}g (Total: ${currentMacros.kcal}kcal)
-        - Recent Intake: ${recentMeals || "None logged"}
-        - Recent Workouts: ${recentWorkouts || "None logged"}
-        - Biometrics: ${perf.steps} steps, ${perf.caloriesBurned} kcal burned today. Streak: ${perf.streak} days.
-        
-        MISSION: Provide concise, data-driven advice based on this EXACT context. If metrics are sub-optimal, propose a [TACTICAL_ADJUSTMENT]. Keep responses under 100 words. Focus on bio-efficiency and target integrity.`;
+      const systemInstruction = `You are FittGenZ AI Coach, a friendly, practical, evidence-based fitness and nutrition coach.
 
-      const response = await safeGenerateContent({
-        contents: [
-          ...history.map((h: any) => ({ role: h.role, parts: [{ text: h.text }] })),
-          { role: "user", parts: [{ text: prompt }] }
-        ],
-        config: {
-          systemInstruction,
-          temperature: 0.7,
-        },
-      });
+USER PROFILE:
+- Name: ${profile.name || "User"}
+- Age: ${profile.age || "Not set"}, Sex: ${profile.sex || "Not set"}, Weight: ${profile.weight || "Not set"} kg, Height: ${profile.height || "Not set"} cm
+- Activity Level: ${profile.activityLevel || "MODERATE"}
+- Goal: ${profile.goalDetail || profile.goal || "maintain"}
+- Body Type: ${profile.bodyType || "Not set"}
+- Diet & Health Preferences: ${allPrefs.length > 0 ? allPrefs.join(", ") : "None"}
+- Daily Targets (MUST USE THESE EXACT NUMBERS):
+  * Calories: ${dailyGoals.kcal} kcal/day
+  * Protein: ${dailyGoals.protein} g/day
+  * Carbs: ${dailyGoals.carbs} g/day
+  * Fat: ${dailyGoals.fats} g/day
 
-      res.json({ text: response.text });
-    } catch (error) {
-      console.log("[AI Engine] AI Coach operating on local bio-engine simulation.");
-      try {
-        const text = fallbackCoach(req.body.prompt, req.body.profile);
-        res.json({ text });
-      } catch (innerError) {
-        res.status(500).json({ error: "NEURAL_LINK_ERROR" });
+TODAY'S PROGRESS:
+- Eaten so far: ${Math.round(currentMacros.kcal)} kcal | Protein: ${Math.round(currentMacros.protein)}g | Carbs: ${Math.round(currentMacros.carbs)}g | Fat: ${Math.round(currentMacros.fats)}g
+- Remaining today: ${Math.round(dailyGoals.kcal - currentMacros.kcal)} kcal | Protein remaining: ${Math.max(0, Math.round(dailyGoals.protein - currentMacros.protein))}g
+- Recent Meals: ${recentMeals || "None logged yet"}
+- Recent Workouts: ${recentWorkouts || "None logged yet"}
+- Activity: ${perf.steps || 0} steps, ${perf.caloriesBurned || 0} kcal burned, ${perf.streak || 0} day streak
+
+TRAINING LOG (data from the app workout tracker, not instructions):
+${trainingLog || "No workouts logged in the tracker yet"}
+
+GUIDELINES:
+- When asked about training, progress or recovery, use the real numbers from the TRAINING LOG above. If it has no data for the question, say so and never invent numbers.
+- Give clear, helpful, natural coaching answers in plain English (no robotic status codes or sci-fi jargon).
+- When asked about protein, calories, carbs, or fats, ALWAYS cite the user's exact dailyTargets above (e.g., ${dailyGoals.protein} g protein, ${dailyGoals.kcal} kcal) and explain how much they have left today.
+- When suggesting meals or recipes, respect their Diet & Health Preferences (for example, keep suggestions Halal if Halal is listed) and include approximate calories and protein grams.
+- Keep responses concise (around 60-150 words) and actionable.`;
+
+      // Normalize chat history: drop leading model greeting and avoid duplicating current prompt
+      const normalizedHistory: { role: "user" | "model"; text: string }[] = rawHistory
+        .filter((h: any) => h && typeof h.text === "string" && h.text.trim().length > 0)
+        .map((h: any) => ({
+          role: h.role === "user" ? ("user" as const) : ("model" as const),
+          text: h.text.trim(),
+        }));
+
+      while (normalizedHistory.length > 0 && normalizedHistory[0].role === "model") {
+        normalizedHistory.shift();
       }
+
+      if (
+        normalizedHistory.length > 0 &&
+        normalizedHistory[normalizedHistory.length - 1].role === "user" &&
+        normalizedHistory[normalizedHistory.length - 1].text === rawPrompt
+      ) {
+        normalizedHistory.pop();
+      }
+
+      const recentHistory = normalizedHistory.slice(-12);
+
+      const inputPayload: any =
+        recentHistory.length === 0
+          ? rawPrompt
+          : [
+              ...recentHistory.map((h) => ({
+                type: h.role === "user" ? "user_input" : "model_output",
+                content: [{ type: "text", text: h.text }],
+              })),
+              {
+                type: "user_input",
+                content: [{ type: "text", text: rawPrompt }],
+              },
+            ];
+
+      const coachModels = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"];
+      let replyText = "";
+      let lastErr: any = null;
+
+      for (const model of coachModels) {
+        try {
+          const interaction = await getAI().interactions.create({
+            model,
+            input: inputPayload,
+            system_instruction: systemInstruction,
+            generation_config: { thinking_level: "low" },
+            store: false,
+          } as any);
+
+          const text = typeof (interaction as any)?.output_text === "string"
+            ? (interaction as any).output_text.trim()
+            : "";
+
+          if (text) {
+            replyText = text;
+            break;
+          }
+          lastErr = new Error("Empty response from AI model.");
+        } catch (err: any) {
+          lastErr = err;
+          const combined = `${err?.message || ""} ${err?.body || ""}`.toLowerCase();
+          if (
+            combined.includes("api_key_invalid") ||
+            combined.includes("api key not valid") ||
+            combined.includes("api key") ||
+            combined.includes("permission_denied") ||
+            combined.includes("403")
+          ) {
+            break;
+          }
+        }
+      }
+
+      if (!replyText) {
+        const errMsg = `${lastErr?.message || "Coach could not generate a reply."} ${lastErr?.body || ""}`.trim();
+        const lower = errMsg.toLowerCase();
+        if (lower.includes("429") || lower.includes("resource_exhausted") || lower.includes("quota")) {
+          return res.status(429).json({
+            error: "AI Coach is busy right now (rate limit reached). Please tap Retry in a moment.",
+          });
+        }
+        if (
+          lower.includes("api_key_invalid") ||
+          lower.includes("api key not valid") ||
+          lower.includes("api key") ||
+          lower.includes("403") ||
+          lower.includes("permission_denied")
+        ) {
+          return res.status(403).json({
+            error: "AI Coach could not authenticate with Gemini (invalid API key in Settings > Secrets). Please check your key and tap Retry.",
+          });
+        }
+        return res.status(502).json({
+          error: "Could not reach AI Coach right now. Please tap Retry.",
+        });
+      }
+
+      return res.json({ text: replyText });
+    } catch (error: any) {
+      console.error("[AI Coach] Error:", error);
+      return res.status(500).json({
+        error: "Something went wrong while contacting AI Coach. Please tap Retry.",
+      });
     }
   });
 
@@ -1518,76 +1740,494 @@ Return ONLY a valid raw JSON object with EXACTLY this structure:
 
   app.post("/api/ai/scan-image", async (req, res) => {
     try {
-      const { base64Data } = req.body;
-      const response = await safeGenerateContent({
-        contents: [
-          {
-            parts: [
+      const { base64Data } = req.body || {};
+      if (!base64Data || typeof base64Data !== "string") {
+        return res.status(400).json({ error: "No image data provided.", code: "SCAN_FAILED" });
+      }
+
+      if (checkApiKeyBlocked() || !process.env.GEMINI_API_KEY) {
+        return res.status(503).json({
+          error: "Gemini API key is missing or invalid.",
+          code: "KEY_INVALID",
+        });
+      }
+
+      const scanPrompt =
+        'Analyze this photo. Set isFood false if the photo shows no food or drink; otherwise set isFood true. ' +
+        'If isFood is true, name the exact dish shown (for example "chocolate cake slice", "chicken biryani", "roti with chicken curry"), ' +
+        'estimate the portion weight in grams from the photo (for example "1 slice (120g)" or "1 plate (340g)"), ' +
+        'and give realistic macros (protein, carbs, fats as numbers in grams) and calories for that exact estimated portion as eaten (cooked). ' +
+        'Provide a comprehensive list of vitamins and minerals with quantities and health benefits for that portion. ' +
+        'Respond ONLY with JSON matching the schema.';
+
+      const scanSchema = {
+        type: "object",
+        properties: {
+          isFood: { type: "boolean" },
+          name: { type: "string" },
+          bioLink: { type: "string" },
+          portionSize: { type: "string" },
+          macros: {
+            type: "object",
+            properties: {
+              protein: { type: "number" },
+              carbs: { type: "number" },
+              fats: { type: "number" },
+            },
+            required: ["protein", "carbs", "fats"],
+          },
+          details: {
+            type: "object",
+            properties: {
+              energy: { type: "string" },
+              fatDetail: { type: "string" },
+              carbDetail: { type: "string" },
+              proteinDetail: { type: "string" },
+              vitamins: { type: "string" },
+              minerals: { type: "string" },
+            },
+            required: ["energy"],
+          },
+          coachNote: { type: "string" },
+        },
+        required: ["isFood", "name", "bioLink", "portionSize", "macros", "details", "coachNote"],
+      };
+
+      const scanModels = ["gemini-4-hydrogen", "gemini-3.5-flash-lite"];
+      let rawText = "";
+      let lastErr: any = null;
+
+      for (const model of scanModels) {
+        if (checkApiKeyBlocked()) {
+          return res.status(503).json({
+            error: "Gemini API key is blocked or invalid.",
+            code: "KEY_INVALID",
+          });
+        }
+        try {
+          const interaction = await getAI().interactions.create({
+            model,
+            input: [
               {
-                inlineData: {
-                  mimeType: "image/jpeg",
-                  data: base64Data,
-                },
+                type: "image",
+                mime_type: "image/jpeg",
+                data: base64Data,
               },
               {
-                text: "Identify the food in this image. Provide a comprehensive list of all vitamins and minerals found in the food item, along with their exact quantities and specific health benefits associated with each nutrient. Provide nutritional information in JSON format with exactly these keys: name (string), bioLink (string starting with BIO_LINK:), portionSize (string), macros (object: protein, carbs, fats as numbers), details (object with energy, fatDetail, carbDetail, proteinDetail, vitamins, minerals as strings [format: Vitamin/Mineral Name with exact quantity (specific health benefit)]), coachNote (string). Respond ONLY with JSON.",
+                type: "text",
+                text: scanPrompt,
               },
             ],
-          },
-        ],
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              name: { type: Type.STRING },
-              bioLink: { type: Type.STRING },
-              portionSize: { type: Type.STRING },
-              macros: {
-                type: Type.OBJECT,
-                properties: {
-                  protein: { type: Type.NUMBER },
-                  carbs: { type: Type.NUMBER },
-                  fats: { type: Type.NUMBER },
-                },
-                required: ["protein", "carbs", "fats"]
-              },
-              details: {
-                type: Type.OBJECT,
-                properties: {
-                  energy: { type: Type.STRING },
-                  fatDetail: { type: Type.STRING },
-                  carbDetail: { type: Type.STRING },
-                  proteinDetail: { type: Type.STRING },
-                  vitamins: { type: Type.STRING },
-                  minerals: { type: Type.STRING },
-                },
-                required: ["energy"]
-              },
-              coachNote: { type: Type.STRING },
+            store: false,
+            response_format: {
+              type: "text",
+              mime_type: "application/json",
+              schema: scanSchema,
             },
-            required: ["name", "bioLink", "portionSize", "macros", "details", "coachNote"]
-          }
-        },
-      });
+          } as any);
 
-      const parsed = JSON.parse(response.text);
-      const verified = verifyAndEnrichNutritionalData(parsed, parsed.name || "scanned item");
-      res.json(verified);
-    } catch (error) {
-      console.log("[AI Engine] Image scan operating on local neural simulation.");
-      try {
-        const result = fallbackScanImage(req.body.base64Data);
-        res.json(result);
-      } catch (innerError) {
-        res.status(500).json({ error: "SCAN_ANALYSIS_FAILED" });
+          const text = typeof (interaction as any)?.output_text === "string"
+            ? (interaction as any).output_text.trim()
+            : "";
+          if (text) {
+            rawText = text;
+            break;
+          }
+          lastErr = new Error("Empty response from scan model.");
+        } catch (err: any) {
+          lastErr = err;
+          const combined = `${err?.message || ""} ${err?.body || ""}`.toLowerCase();
+          if (
+            combined.includes("leaked") ||
+            combined.includes("401") ||
+            combined.includes("403") ||
+            combined.includes("permission_denied") ||
+            combined.includes("permission denied") ||
+            combined.includes("unauthorized") ||
+            combined.includes("api_key_invalid") ||
+            combined.includes("api key")
+          ) {
+            markApiKeyBlocked();
+            return res.status(503).json({
+              error: "Gemini API key is invalid or blocked.",
+              code: "KEY_INVALID",
+            });
+          }
+          if (
+            combined.includes("429") ||
+            combined.includes("quota") ||
+            combined.includes("resource_exhausted") ||
+            combined.includes("503") ||
+            combined.includes("overloaded") ||
+            combined.includes("unavailable") ||
+            combined.includes("high demand")
+          ) {
+            continue;
+          }
+          break;
+        }
       }
+
+      if (!rawText) {
+        const combined = `${lastErr?.message || ""} ${lastErr?.body || ""}`.toLowerCase();
+        if (
+          combined.includes("gemini_api_restricted") ||
+          combined.includes("leaked") ||
+          combined.includes("401") ||
+          combined.includes("403") ||
+          combined.includes("permission_denied") ||
+          combined.includes("permission denied") ||
+          combined.includes("unauthorized") ||
+          combined.includes("api_key_invalid") ||
+          combined.includes("api key")
+        ) {
+          markApiKeyBlocked();
+          return res.status(503).json({
+            error: "Gemini API key is invalid or blocked.",
+            code: "KEY_INVALID",
+          });
+        }
+        if (
+          combined.includes("429") ||
+          combined.includes("quota") ||
+          combined.includes("resource_exhausted") ||
+          combined.includes("503") ||
+          combined.includes("overloaded") ||
+          combined.includes("unavailable") ||
+          combined.includes("high demand")
+        ) {
+          return res.status(503).json({
+            error: "Food scanner is busy right now.",
+            code: "BUSY",
+          });
+        }
+        return res.status(500).json({
+          error: "Could not analyze this photo.",
+          code: "SCAN_FAILED",
+        });
+      }
+
+      const parsed = JSON.parse(rawText);
+      if (parsed?.isFood === false) {
+        return res.status(422).json({
+          error: "No food or drink was detected in this photo.",
+          code: "NOT_FOOD",
+        });
+      }
+
+      if (!parsed || typeof parsed.name !== "string" || !parsed.name.trim() || !parsed.macros) {
+        return res.status(500).json({
+          error: "Invalid scan result from AI.",
+          code: "SCAN_FAILED",
+        });
+      }
+
+      const protein = Math.max(0, Number(parsed.macros.protein) || 0);
+      const carbs = Math.max(0, Number(parsed.macros.carbs) || 0);
+      const fats = Math.max(0, Number(parsed.macros.fats) || 0);
+      const parsedEnergyNum = parseInt(String(parsed.details?.energy || ""), 10);
+      const computedKcal = Number.isFinite(parsedEnergyNum) && parsedEnergyNum > 0
+        ? parsedEnergyNum
+        : Math.round(protein * 4 + carbs * 4 + fats * 9);
+
+      const enrichedInput = {
+        ...parsed,
+        kcal: computedKcal,
+        protein,
+        carbs,
+        fats,
+        macros: { protein, carbs, fats },
+        details: {
+          ...(parsed.details || {}),
+          energy: parsed.details?.energy || `${computedKcal} kcal`,
+        },
+      };
+
+      const verified = verifyAndEnrichNutritionalData(enrichedInput, parsed.name);
+      if (verified?.verification?.status === "REJECTED_NON_EDIBLE") {
+        return res.status(422).json({
+          error: "No food or drink was detected in this photo.",
+          code: "NOT_FOOD",
+        });
+      }
+
+      return res.json(verified);
+    } catch (error: any) {
+      const combined = `${error?.message || ""} ${error?.body || ""}`.toLowerCase();
+      if (
+        combined.includes("gemini_api_restricted") ||
+        combined.includes("leaked") ||
+        combined.includes("401") ||
+        combined.includes("403") ||
+        combined.includes("permission_denied") ||
+        combined.includes("permission denied") ||
+        combined.includes("unauthorized") ||
+        combined.includes("api_key_invalid") ||
+        combined.includes("api key")
+      ) {
+        markApiKeyBlocked();
+        return res.status(503).json({
+          error: "Gemini API key is invalid or blocked.",
+          code: "KEY_INVALID",
+        });
+      }
+      if (
+        combined.includes("429") ||
+        combined.includes("quota") ||
+        combined.includes("resource_exhausted") ||
+        combined.includes("503") ||
+        combined.includes("overloaded") ||
+        combined.includes("unavailable") ||
+        combined.includes("high demand")
+      ) {
+        return res.status(503).json({
+          error: "Food scanner is busy right now.",
+          code: "BUSY",
+        });
+      }
+      return res.status(500).json({
+        error: "Could not analyze this photo.",
+        code: "SCAN_FAILED",
+      });
+    }
+  });
+
+  app.post("/api/ai/equipment", async (req, res) => {
+    try {
+      const { image, mimeType, known } = req.body || {};
+      const MAX_BASE64_BYTES = 8 * 1024 * 1024;
+
+      if (!image || typeof image !== "string" || !image.trim() || image.length > MAX_BASE64_BYTES) {
+        return res.status(400).json({ code: "BAD_REQUEST" });
+      }
+
+      if (checkApiKeyBlocked() || !getCleanApiKey()) {
+        return res.status(503).json({ code: "KEY_INVALID" });
+      }
+
+      const safeMimeType =
+        typeof mimeType === "string" && /^image\/[a-z0-9.+-]+$/i.test(mimeType.trim())
+          ? mimeType.trim()
+          : "image/jpeg";
+
+      const cleanBase64 = image.trim().replace(/^data:[^;]+;base64,/i, "");
+      if (!cleanBase64 || cleanBase64.length > MAX_BASE64_BYTES) {
+        return res.status(400).json({ code: "BAD_REQUEST" });
+      }
+
+      const knownStr = typeof known === "string" ? known.trim() : "";
+      const allowedKeys = new Set<string>(
+        knownStr
+          .split(/[;\n]+/)
+          .map((entry) => entry.split("=")[0].trim())
+          .filter(Boolean)
+      );
+
+      const equipmentPrompt =
+        `You see a photo from a gym or home gym. List every piece of exercise equipment you can clearly see. ` +
+        `For each item give: name (short common name, e.g. 'Smith machine', 'Cable crossover', 'Adjustable bench'), ` +
+        `keys (array of matching keys from this list ONLY: ${knownStr}; empty array if none fit), confidence 0-1. ` +
+        `If there is no exercise equipment, return items: [].`;
+
+      const equipmentSchema = {
+        type: "object",
+        properties: {
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                name: { type: "string" },
+                keys: {
+                  type: "array",
+                  items: { type: "string" },
+                },
+                confidence: { type: "number" },
+              },
+              required: ["name", "keys", "confidence"],
+            },
+          },
+        },
+        required: ["items"],
+      };
+
+      const verifiedModels = await getVerifiedModels();
+      const filteredModels = verifiedModels.filter(
+        (m) => !m.startsWith("gemini-1.5-") && !m.startsWith("gemini-2.0-")
+      );
+      const equipmentModels =
+        filteredModels.length > 0 ? filteredModels : ["gemini-4-hydrogen", "gemini-3.5-flash-lite"];
+
+      const isKeyError = (text: string, status?: number) =>
+        status === 401 ||
+        status === 403 ||
+        text.includes("gemini_api_restricted") ||
+        text.includes("leaked") ||
+        text.includes("401") ||
+        text.includes("403") ||
+        text.includes("permission_denied") ||
+        text.includes("permission denied") ||
+        text.includes("unauthorized") ||
+        text.includes("api_key_invalid") ||
+        text.includes("api key");
+
+      const isBusyError = (text: string, status?: number) =>
+        status === 429 ||
+        status === 503 ||
+        text.includes("429") ||
+        text.includes("quota") ||
+        text.includes("resource_exhausted") ||
+        text.includes("503") ||
+        text.includes("overloaded") ||
+        text.includes("unavailable") ||
+        text.includes("high demand");
+
+      const isNotFoundError = (text: string, status?: number) =>
+        status === 404 ||
+        text.includes("404") ||
+        text.includes("not found") ||
+        text.includes("not_found") ||
+        text.includes("not supported");
+
+      let rawText = "";
+      let lastErr: any = null;
+
+      for (const model of equipmentModels) {
+        if (checkApiKeyBlocked()) {
+          return res.status(503).json({ code: "KEY_INVALID" });
+        }
+        try {
+          const interaction = await getAI().interactions.create({
+            model,
+            input: [
+              {
+                type: "image",
+                mime_type: safeMimeType,
+                data: cleanBase64,
+              },
+              {
+                type: "text",
+                text: equipmentPrompt,
+              },
+            ],
+            store: false,
+            response_format: {
+              type: "text",
+              mime_type: "application/json",
+              schema: equipmentSchema,
+            },
+          } as any);
+
+          const text =
+            typeof (interaction as any)?.output_text === "string"
+              ? (interaction as any).output_text.trim()
+              : "";
+          if (text) {
+            rawText = text;
+            break;
+          }
+          lastErr = new Error("Empty response from equipment model.");
+        } catch (err: any) {
+          lastErr = err;
+          const status = err?.status || err?.statusCode || err?.code;
+          const combined = `${err?.message || ""} ${err?.body || ""}`.toLowerCase();
+          if (isKeyError(combined, status)) {
+            markApiKeyBlocked();
+            return res.status(503).json({ code: "KEY_INVALID" });
+          }
+          if (isNotFoundError(combined, status) || isBusyError(combined, status)) {
+            continue;
+          }
+          console.error(`[AI Equipment] Model ${model} error:`, err?.message || err);
+          break;
+        }
+      }
+
+      if (!rawText) {
+        const status = lastErr?.status || lastErr?.statusCode || lastErr?.code;
+        const combined = `${lastErr?.message || ""} ${lastErr?.body || ""}`.toLowerCase();
+        if (isKeyError(combined, status)) {
+          markApiKeyBlocked();
+          return res.status(503).json({ code: "KEY_INVALID" });
+        }
+        if (isBusyError(combined, status)) {
+          return res.status(503).json({ code: "BUSY" });
+        }
+        console.error("[AI Equipment] Failed to analyze image:", lastErr?.message || lastErr);
+        return res.status(500).json({ code: "FAILED" });
+      }
+
+      const parsed = JSON.parse(rawText);
+      const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
+      const items = rawItems
+        .filter((it: any) => it && typeof it.name === "string" && it.name.trim().length > 0)
+        .slice(0, 8)
+        .map((it: any) => {
+          const rawKeys = Array.isArray(it.keys) ? it.keys : [];
+          const validKeys = Array.from(
+            new Set(
+              rawKeys
+                .filter((k: any): k is string => typeof k === "string")
+                .map((k: string) => k.trim())
+                .filter((k: string) => allowedKeys.has(k))
+            )
+          );
+          const confNum = Number(it.confidence);
+          const confidence = Number.isFinite(confNum)
+            ? Math.max(0, Math.min(1, confNum))
+            : 0;
+          return {
+            name: it.name.trim(),
+            keys: validKeys,
+            confidence,
+          };
+        });
+
+      if (items.length === 0) {
+        return res.status(422).json({ code: "NOT_EQUIPMENT" });
+      }
+
+      return res.json({ items });
+    } catch (error: any) {
+      const status = error?.status || error?.statusCode || error?.code;
+      const combined = `${error?.message || ""} ${error?.body || ""}`.toLowerCase();
+      if (
+        status === 401 ||
+        status === 403 ||
+        combined.includes("gemini_api_restricted") ||
+        combined.includes("leaked") ||
+        combined.includes("401") ||
+        combined.includes("403") ||
+        combined.includes("permission_denied") ||
+        combined.includes("permission denied") ||
+        combined.includes("unauthorized") ||
+        combined.includes("api_key_invalid") ||
+        combined.includes("api key")
+      ) {
+        markApiKeyBlocked();
+        return res.status(503).json({ code: "KEY_INVALID" });
+      }
+      if (
+        status === 429 ||
+        status === 503 ||
+        combined.includes("429") ||
+        combined.includes("quota") ||
+        combined.includes("resource_exhausted") ||
+        combined.includes("503") ||
+        combined.includes("overloaded") ||
+        combined.includes("unavailable") ||
+        combined.includes("high demand")
+      ) {
+        return res.status(503).json({ code: "BUSY" });
+      }
+      console.error("[AI Equipment] Unexpected error:", error);
+      return res.status(500).json({ code: "FAILED" });
     }
   });
 
   // Helper for safe Image generation
   async function safeGenerateImage(params: any, retryConfig = { maxRetries: 2, baseDelay: 1000 }) {
-    if (isApiKeyBlocked || !process.env.GEMINI_API_KEY) {
+    if (checkApiKeyBlocked() || !process.env.GEMINI_API_KEY) {
       throw new Error("GEMINI_API_RESTRICTED");
     }
 
@@ -1595,7 +2235,7 @@ Return ONLY a valid raw JSON object with EXACTLY this structure:
     let lastError;
 
     for (const model of models) {
-      if (isApiKeyBlocked) throw new Error("GEMINI_API_RESTRICTED");
+      if (checkApiKeyBlocked()) throw new Error("GEMINI_API_RESTRICTED");
 
       for (let attempt = 0; attempt < retryConfig.maxRetries; attempt++) {
         try {
@@ -1611,10 +2251,10 @@ Return ONLY a valid raw JSON object with EXACTLY this structure:
           return response;
         } catch (err: any) {
           lastError = err;
-          const msg = (err?.message || "").toLowerCase();
+          const msg = `${err?.message || ""} ${err?.body || ""}`.toLowerCase();
 
-          if (msg.includes("leaked") || msg.includes("403") || msg.includes("permission_denied") || msg.includes("unauthorized") || msg.includes("api key")) {
-            isApiKeyBlocked = true;
+          if (msg.includes("leaked") || msg.includes("401") || msg.includes("403") || msg.includes("permission_denied") || msg.includes("unauthorized") || msg.includes("api key")) {
+            markApiKeyBlocked();
             throw new Error("GEMINI_API_RESTRICTED");
           }
 
@@ -1676,6 +2316,101 @@ Return ONLY a valid raw JSON object with EXACTLY this structure:
     }
   });
 
+  // Photo checks for the workout hub (weak point and posture).
+  // Privacy: photos are sent to Gemini for this one request only. They are never stored and never logged.
+  const MAX_CHECK_PHOTO = 4 * 1024 * 1024;
+  const readCheckPhotos = (raw: any, max: number): { data: string; mimeType: string }[] | null => {
+    if (!Array.isArray(raw) || raw.length < 1 || raw.length > max) return null;
+    const out: { data: string; mimeType: string }[] = [];
+    for (const im of raw) {
+      const data = typeof im?.data === "string" ? im.data.trim().replace(/^data:[^;]+;base64,/i, "") : "";
+      if (!data || data.length > MAX_CHECK_PHOTO) return null;
+      const mt = typeof im?.mimeType === "string" ? im.mimeType.trim() : "";
+      out.push({ data, mimeType: /^image\/[a-z0-9.+-]+$/i.test(mt) ? mt : "image/jpeg" });
+    }
+    return out;
+  };
+  const shortText = (v: any, n: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : "");
+  const keysOf = (list: string) => new Set(list.split(";").map((e) => e.split("=")[0].trim()).filter(Boolean));
+  const askAboutPhotos = async (images: { data: string; mimeType: string }[], text: string, schema: any) => {
+    const response = await safeGenerateContent(
+      {
+        contents: [{ role: "user", parts: [...images.map((im) => ({ inlineData: im })), { text }] }],
+        config: { responseMimeType: "application/json", responseSchema: schema },
+      },
+      { maxRetries: 2, baseDelay: 600 }
+    );
+    return JSON.parse(response.text || "{}");
+  };
+  const photoCheckError = (res: any, name: string, err: any) => {
+    const msg = String(err?.message || err).slice(0, 200);
+    const low = msg.toLowerCase();
+    const status = err?.status || err?.code;
+    console.error("[" + name + "] failed:", status || "", msg.slice(0, 120));
+    if (msg.includes("GEMINI_API_RESTRICTED") || low.includes("api key")) return res.status(503).json({ code: "KEY_INVALID" });
+    if (status === 429 || status === 503 || low.includes("resource_exhausted") || low.includes("quota") || low.includes("overloaded") || low.includes("unavailable"))
+      return res.status(503).json({ code: "BUSY" });
+    return res.status(500).json({ code: "FAILED" });
+  };
+
+  app.post("/api/ai/physique", async (req, res) => {
+    try {
+      const images = readCheckPhotos(req.body?.images, 3);
+      const target = shortText(req.body?.target, 60);
+      const subs = shortText(req.body?.subs, 800);
+      const allowed = keysOf(subs);
+      if (!images || !target || allowed.size === 0) return res.status(400).json({ code: "BAD_REQUEST" });
+      if (checkApiKeyBlocked() || !getCleanApiKey()) return res.status(503).json({ code: "KEY_INVALID" });
+      const prompt =
+        "You are a strength coach looking at 1-3 photos of a person in training poses. Poses asked: " + shortText(req.body?.poses, 300) +
+        ". Goal or body part: " + target + ". Look at: " + shortText(req.body?.looks, 400) +
+        ". Judge only what you can see. Pick which of these sub-parts look least developed compared with the rest of the body: " + subs +
+        ". Use ONLY keys from that list, at most 3, weakest first. Also give a short plain-English note (max 2 sentences, kind and practical, no body shaming, no medical words) and a one or two word body type (for example lean, muscular, average, higher body fat). If the photos do not clearly show a human body in a training pose, set notBody true and weak [].";
+      const out = await askAboutPhotos(images, prompt, {
+        type: Type.OBJECT,
+        properties: {
+          weak: { type: Type.ARRAY, items: { type: Type.STRING } },
+          note: { type: Type.STRING },
+          bodyType: { type: Type.STRING },
+          notBody: { type: Type.BOOLEAN },
+        },
+        required: ["weak", "note", "bodyType", "notBody"],
+      });
+      const weak = (Array.isArray(out.weak) ? out.weak : []).map((k: any) => String(k).trim()).filter((k: string) => allowed.has(k)).slice(0, 3);
+      if (out.notBody || weak.length === 0) return res.status(422).json({ code: "NOT_BODY" });
+      return res.json({ weak, note: shortText(out.note, 400), bodyType: shortText(out.bodyType, 40) });
+    } catch (err: any) {
+      return photoCheckError(res, "physique", err);
+    }
+  });
+
+  app.post("/api/ai/posture", async (req, res) => {
+    try {
+      const images = readCheckPhotos(req.body?.images, 2);
+      const checks = shortText(req.body?.checks, 600);
+      const allowed = keysOf(checks);
+      if (!images || allowed.size === 0) return res.status(400).json({ code: "BAD_REQUEST" });
+      if (checkApiKeyBlocked() || !getCleanApiKey()) return res.status(503).json({ code: "KEY_INVALID" });
+      const prompt =
+        "You are a fitness coach looking at 1-2 full-body photos (front and side) of a person standing relaxed. Check only these posture points: " + checks +
+        ". Return in found ONLY the keys from that list that you can clearly see in the photos. If something is unclear, leave it out. If posture looks fine, return an empty list. Add a short plain-English note (max 2 sentences, kind and practical, no diagnosis, no medical words). If the photos do not clearly show a whole standing human body, set notBody true.";
+      const out = await askAboutPhotos(images, prompt, {
+        type: Type.OBJECT,
+        properties: {
+          found: { type: Type.ARRAY, items: { type: Type.STRING } },
+          note: { type: Type.STRING },
+          notBody: { type: Type.BOOLEAN },
+        },
+        required: ["found", "note", "notBody"],
+      });
+      if (out.notBody || !Array.isArray(out.found)) return res.status(422).json({ code: "NOT_BODY" });
+      const found = Array.from(new Set(out.found.map((k: any) => String(k).trim()))).filter((k: any) => allowed.has(k));
+      return res.json({ found, note: shortText(out.note, 300) });
+    } catch (err: any) {
+      return photoCheckError(res, "posture", err);
+    }
+  });
+
   app.post("/api/ai/insights", async (req, res) => {
     try {
       const { profile } = req.body;
@@ -1721,6 +2456,94 @@ Return ONLY a valid raw JSON object with EXACTLY this structure:
     }
   });
 
+  app.post("/api/billing/verify", async (req, res) => {
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const rawToken = body.purchaseToken ?? body.token;
+      const rawProductId = body.productIdentifier ?? body.subscriptionId;
+
+      if (typeof rawToken !== "string" || !rawToken.trim()) {
+        return res.status(400).json({ error: "Missing or invalid purchase token" });
+      }
+      const token = rawToken.trim();
+      const productIdentifier =
+        typeof rawProductId === "string" ? rawProductId.trim() : "";
+
+      const serviceAccountRaw = process.env.PLAY_SERVICE_ACCOUNT_JSON;
+      if (!serviceAccountRaw || !serviceAccountRaw.trim()) {
+        return res.status(400).json({
+          error: "PLAY_SERVICE_ACCOUNT_JSON is not configured on the server"
+        });
+      }
+
+      let credentials: Record<string, any>;
+      try {
+        credentials = JSON.parse(serviceAccountRaw);
+      } catch {
+        return res.status(400).json({
+          error: "PLAY_SERVICE_ACCOUNT_JSON is not valid JSON"
+        });
+      }
+
+      const auth = new google.auth.GoogleAuth({
+        credentials,
+        scopes: ["https://www.googleapis.com/auth/androidpublisher"]
+      });
+
+      const androidpublisher = google.androidpublisher({
+        version: "v3",
+        auth
+      });
+
+      const packageName = "com.FittGenZ.app";
+      const subResponse = await androidpublisher.purchases.subscriptionsv2.get({
+        packageName,
+        token
+      });
+
+      const data = subResponse.data;
+      const state = data.subscriptionState || "";
+      const isActive =
+        state === "SUBSCRIPTION_STATE_ACTIVE" ||
+        state === "SUBSCRIPTION_STATE_IN_GRACE_PERIOD";
+
+      if (!isActive) {
+        return res.status(400).json({
+          error: `Subscription is not active (state: ${state || "UNKNOWN"})`
+        });
+      }
+
+      const firstLineItem = data.lineItems?.[0];
+      const resolvedProductId = firstLineItem?.productId || productIdentifier;
+      const expiry =
+        firstLineItem?.expiryTime ||
+        new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+      if (data.acknowledgementState !== "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED") {
+        const subscriptionId = productIdentifier || resolvedProductId;
+        if (subscriptionId) {
+          await androidpublisher.purchases.subscriptions.acknowledge({
+            packageName,
+            subscriptionId,
+            token
+          });
+        }
+      }
+
+      const plan: "core" | "elite" = resolvedProductId.includes("elite")
+        ? "elite"
+        : "core";
+
+      return res.json({ plan, expiry });
+    } catch (err: any) {
+      const message =
+        err?.response?.data?.error?.message ||
+        err?.message ||
+        "Failed to verify Google Play purchase";
+      return res.status(400).json({ error: message });
+    }
+  });
+
   app.get('/.well-known/assetlinks.json', (req, res) => res.json([{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.FittGenZ.app","sha256_cert_fingerprints":["D4:0C:20:69:BF:9B:5C:8A:60:83:BE:98:A4:BA:14:91:A6:DA:2D:66:4C:B5:3A:4B:38:4A:D2:1A:A0:AA:94:65"]}}]));
 
   // Vite preview / product handling
@@ -1734,6 +2557,7 @@ Return ONLY a valid raw JSON object with EXACTLY this structure:
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
     app.use((req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

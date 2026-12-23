@@ -28,7 +28,11 @@ try {
     currentUser: null,
     signOut: async () => {
       auth.currentUser = null;
-      localStorage.removeItem('fittgenz_mock_user');
+      try {
+        localStorage.removeItem('fittgenz_mock_user');
+      } catch {
+        // ignore storage errors
+      }
       window.dispatchEvent(new Event('auth-state-changed'));
     }
   };
@@ -40,8 +44,12 @@ export const googleProvider = !isMock ? new GoogleAuthProvider() : null;
 // Mock Auth Listener
 export const mockOnAuthStateChanged = (cb: (user: any) => void) => {
   const check = () => {
-    const saved = localStorage.getItem('fittgenz_mock_user');
-    cb(saved ? JSON.parse(saved) : null);
+    try {
+      const saved = localStorage.getItem('fittgenz_mock_user');
+      cb(saved ? JSON.parse(saved) : null);
+    } catch {
+      cb(null);
+    }
   };
   window.addEventListener('auth-state-changed', check);
   check();

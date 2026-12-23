@@ -27,9 +27,19 @@ export interface ProgressReport {
   achievements: string[];
 }
 
+export interface WeightLog {
+  id: string;
+  date: string; // ISO string or YYYY-MM-DD
+  weight: number; // kg
+}
+
 export interface UserProfile {
   goal: Goal;
+  goalDetail?: string;
+  sex?: "male" | "female";
   conditions: string[];
+  dietPreferences?: string[];
+  healthConditions?: string[];
   healthIssues?: string; 
   bodyType?: string; 
   subscription?: {
@@ -53,9 +63,12 @@ export interface UserProfile {
   age: number;
   weight: number;
   height: number;
-  activityLevel: "SEDENTARY" | "MODERATE" | "ATHLETIC" | "ELITE";
+  activityLevel: "SEDENTARY" | "LIGHT" | "MODERATE" | "VERY_ACTIVE" | "ATHLETIC" | "ELITE";
   mealLogs?: MealLog[];
   workouts?: Workout[];
+  weightLogs?: WeightLog[];
+  stepsConnected?: boolean;
+  isDemo?: boolean;
   performance?: PerformanceMetrics;
   dailyLogs?: DailyLog[];
   reports?: ProgressReport[];
@@ -92,7 +105,7 @@ export interface MealLog {
   type: "BREAKFAST" | "LUNCH" | "DINNER" | "SNACK";
 }
 
-export type View = "dashboard" | "nutrition" | "scanner" | "recipes" | "profile" | "exercises" | "progress" | "reports" | "subscription" | "bio-intelligence" | "ai-coach" | "macro-analytics";
+export type View = "dashboard" | "nutrition" | "scanner" | "recipes" | "profile" | "exercises" | "exercise-library" | "progress" | "reports" | "subscription" | "bio-intelligence" | "ai-coach" | "macro-analytics" | "feature-placeholder";
 
 export interface Recipe {
   id: string;

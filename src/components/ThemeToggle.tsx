@@ -25,7 +25,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ variant = "compact", c
             : "bg-surface-high/80 border-white/10 text-slate-300 hover:text-white hover:bg-white/10 hover:border-primary/30",
           className
         )}
-        title={isKinetic ? "Switch to Tactical Dark Theme" : "Switch to High-Contrast Kinetic Theme"}
+        title={isKinetic ? "Switch to Default Dark Theme" : "Switch to High-Contrast Kinetic Theme"}
         aria-label="Toggle Color Theme"
       >
         <div className="relative flex items-center justify-center">
@@ -35,8 +35,8 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ variant = "compact", c
             <Shield className="w-3.5 h-3.5 md:w-4 md:h-4 text-emerald-400 group-hover:text-primary transition-colors" />
           )}
         </div>
-        <span className="text-[9px] md:text-[10px] font-black uppercase tracking-wider italic select-none">
-          {isKinetic ? "Kinetic" : "Tactical"}
+        <span className="text-[12px] font-semibold not-italic select-none">
+          {isKinetic ? "Kinetic" : "Dark"}
         </span>
         {/* Subtle accent indicator dot */}
         <span
@@ -65,26 +65,25 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ variant = "compact", c
           )}
         >
           <Shield className="w-3.5 h-3.5" />
-          <span>Tactical Dark</span>
+          <span>Dark</span>
         </button>
         <button
           id="theme-toggle-pill-kinetic"
           onClick={() => setTheme("kinetic")}
           className={cn(
-            "flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-black uppercase italic tracking-wider transition-all duration-300",
+            "flex items-center gap-2 px-3 py-1.5 rounded-xl text-[13px] font-semibold transition-all duration-300",
             isKinetic
               ? "bg-primary text-black shadow-lg shadow-primary/20"
               : "text-slate-400 hover:text-white hover:bg-white/5"
           )}
         >
           <Zap className="w-3.5 h-3.5" />
-          <span>Kinetic High-Contrast</span>
+          <span>Kinetic high-contrast</span>
         </button>
       </div>
     );
   }
 
-  // Full interactive matrix selector card for Settings / Profile
   const themeOptions: {
     id: ColorTheme;
     name: string;
@@ -96,30 +95,30 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ variant = "compact", c
   }[] = [
     {
       id: "tactical",
-      name: "Tactical Dark",
-      tagline: "Precision Stealth Protocol",
-      description: "Balanced deep slate palette optimized for low-light focus, biological telemetry, and tactical athletic calibration.",
+      name: "Default dark",
+      tagline: "Tactical Dark",
+      description: "Balanced dark palette designed for comfortable reading and everyday training.",
       icon: Shield,
-      badge: "DEFAULT SYSTEM",
+      badge: "Default",
       swatches: [
         { name: "Primary", hex: "#10B981", role: "Performance Green" },
         { name: "Secondary", hex: "#3B82F6", role: "Science Blue" },
-        { name: "Accent", hex: "#F59E0B", role: "Bio-Kinetic Gold" },
-        { name: "Surface", hex: "#11141B", role: "Lab Surface" },
+        { name: "Accent", hex: "#F59E0B", role: "Gold" },
+        { name: "Surface", hex: "#11141B", role: "Dark Surface" },
       ],
     },
     {
       id: "kinetic",
-      name: "Kinetic High-Contrast",
-      tagline: "High-Voltage Radiant Energy",
-      description: "Ultra-vivid contrast engine with radiant cyan, neon magenta, and solar volt accents engineered for high-energy sessions.",
+      name: "Kinetic high-contrast",
+      tagline: "High-Contrast",
+      description: "Vivid contrast palette with bright cyan, magenta, and volt accents.",
       icon: Zap,
-      badge: "HIGH-CONTRAST",
+      badge: "High-contrast",
       swatches: [
         { name: "Primary", hex: "#00F5D4", role: "Electric Mint/Cyan" },
         { name: "Secondary", hex: "#FF007F", role: "Radiant Magenta" },
         { name: "Accent", hex: "#FFE600", role: "Solar Volt" },
-        { name: "Surface", hex: "#0D111A", role: "Void Chamber" },
+        { name: "Surface", hex: "#0D111A", role: "Dark Chamber" },
       ],
     },
   ];
@@ -128,15 +127,15 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ variant = "compact", c
     <div id="theme-selector-matrix" className={cn("space-y-4", className)}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
         <div>
-          <h4 className="text-sm md:text-base font-black text-slate-100 uppercase tracking-wider italic flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-primary" /> Visual Protocol Engine
+          <h4 className="text-[15px] font-semibold text-slate-100 not-italic flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-primary" /> Color theme
           </h4>
-          <p className="text-[11px] text-slate-400 italic">Select interface chromatic calibration matrix</p>
+          <p className="text-[12px] text-slate-400 not-italic">Choose your display contrast style</p>
         </div>
         <div className="inline-flex items-center gap-2 px-3 py-1 bg-surface-high border border-white/5 rounded-full self-start sm:self-auto">
           <div className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-          <span className="text-[9px] font-black uppercase tracking-widest text-primary italic">
-            Active: {theme.toUpperCase()}
+          <span className="text-[12px] font-semibold text-primary not-italic">
+            Active: {isKinetic ? "Kinetic" : "Dark"}
           </span>
         </div>
       </div>
@@ -180,11 +179,11 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ variant = "compact", c
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <h5 className="font-black text-slate-100 text-sm md:text-base tracking-tight italic">
+                        <h5 className="font-semibold text-slate-100 text-[15px] not-italic">
                           {opt.name}
                         </h5>
                       </div>
-                      <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest italic block">
+                      <span className="text-[12px] text-slate-400 not-italic block">
                         {opt.tagline}
                       </span>
                     </div>
@@ -202,14 +201,14 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ variant = "compact", c
                   </div>
                 </div>
 
-                <p className="text-xs text-slate-300 font-medium leading-relaxed mb-4 italic">
+                <p className="text-[13px] text-slate-300 font-normal leading-relaxed mb-4 not-italic">
                   {opt.description}
                 </p>
               </div>
 
               <div className="pt-3 border-t border-white/5 flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="text-[8px] font-black uppercase tracking-widest text-slate-400 italic mr-1">
+                  <span className="text-[12px] font-medium text-slate-400 not-italic mr-1">
                     Palette:
                   </span>
                   <div className="flex items-center gap-1.5">

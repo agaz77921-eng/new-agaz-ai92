@@ -18,6 +18,13 @@ import { EasyNutritionGuide } from "@/src/components/EasyNutritionGuide";
 import { triggerHaptic } from "../lib/haptics";
 import { triggerBioSyncToast } from "@/src/components/BioSyncToast";
 import { ICONS } from "../constants";
+import {
+  canRunPhotoScan,
+  getScanCountToday,
+  getScanLimitForPlan,
+  incrementScanCountToday,
+} from "../lib/scanLimit";
+import { getMealTypeForDate } from "../lib/mealTime";
 
 interface ScannerProps {
   profile: UserProfile;
@@ -55,6 +62,7 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
   const [scanComplete, setScanComplete] = useState(false);
   const [pendingAction, setPendingAction] = useState<"log" | "rescan" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [scanErrorCode, setScanErrorCode] = useState<string | null>(null);
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
 
   const [showSearch, setShowSearch] = useState(false);
@@ -71,19 +79,57 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
   const [isCapturing, setIsCapturing] = useState(false);
   const [showFlash, setShowFlash] = useState(false);
 
+  const plan = profile.subscription?.plan || "FREE";
+  const maxScans = getScanLimitForPlan(plan);
+  const [scansToday, setScansToday] = useState<number>(() => getScanCountToday());
+  const [scanLimitReached, setScanLimitReached] = useState(false);
+
+  useEffect(() => {
+    setScansToday(getScanCountToday());
+  }, [plan]);
+
   const startCamera = async () => {
     setError(null);
+    setScanErrorCode(null);
     setScanResult(null);
+    setScanComplete(false);
+
+    if (!canRunPhotoScan(plan)) {
+      setScansToday(getScanCountToday());
+      setScanLimitReached(true);
+      return;
+    }
+
+    setScanLimitReached(false);
     setIsScanning(true);
     
     try {
       if (!navigator || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error("CAMERA_HARDWARE_INTERFACE_UNAVAILABLE");
       }
-      const stream = await navigator.mediaDevices.getUserMedia({ 
-        video: { facingMode: "environment" } 
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+        },
       });
       streamRef.current = stream;
+      const videoTrack = stream.getVideoTracks()[0];
+      if (videoTrack) {
+        try {
+          const capabilities = (videoTrack.getCapabilities?.() ?? {}) as MediaTrackCapabilities & {
+            focusMode?: string[];
+          };
+          if (Array.isArray(capabilities.focusMode) && capabilities.focusMode.includes("continuous")) {
+            await videoTrack.applyConstraints({
+              advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet],
+            });
+          }
+        } catch {
+          // Ignore focusMode constraint errors on unsupported devices
+        }
+      }
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
       }
@@ -113,7 +159,19 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+
+    setScanResult(null);
+    setScanComplete(false);
+    setError(null);
+    setScanErrorCode(null);
+
+    if (!canRunPhotoScan(plan)) {
+      setScansToday(getScanCountToday());
+      setScanLimitReached(true);
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = async (event) => {
@@ -128,36 +186,79 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
 
   const captureAndAnalyze = async (source: HTMLVideoElement | HTMLImageElement) => {
     if (!canvasRef.current) return;
+
+    // Always clear any previous scan before starting a new one
+    setScanResult(null);
+    setScanComplete(false);
     setError(null);
+    setScanErrorCode(null);
+
+    if (!canRunPhotoScan(plan)) {
+      setScansToday(getScanCountToday());
+      setScanLimitReached(true);
+      stopCamera();
+      setIsScanning(false);
+      setIsSearching(false);
+      return;
+    }
+
     setIsSearching(true); // Re-use searching state for the "analyzing" phase
 
-    const canvas = canvasRef.current;
-    canvas.width = source instanceof HTMLVideoElement ? source.videoWidth : source.width;
-    canvas.height = source instanceof HTMLVideoElement ? source.videoHeight : source.height;
-    
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    const rawWidth =
+      source instanceof HTMLVideoElement
+        ? source.videoWidth
+        : source.naturalWidth || source.width;
+    const rawHeight =
+      source instanceof HTMLVideoElement
+        ? source.videoHeight
+        : source.naturalHeight || source.height;
 
-    // Image Preprocessing Core: Enhance contrast and apply subtle noise reduction (blur)
-    // to improve accuracy of neural feature extraction in variable lighting.
-    ctx.filter = "contrast(1.2) brightness(1.08) saturate(1.1) blur(0.3px)";
-    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-    ctx.filter = "none"; // Reset filter after drawing
-    const imageData = canvas.toDataURL("image/jpeg", 0.8);
+    const safeWidth = rawWidth > 0 ? rawWidth : 1280;
+    const safeHeight = rawHeight > 0 ? rawHeight : 960;
+    const longestSide = Math.max(safeWidth, safeHeight);
+    const scale = longestSide < 1280 ? 1280 / longestSide : 1;
+    const captureWidth = Math.round(safeWidth * scale);
+    const captureHeight = Math.round(safeHeight * scale);
+
+    const canvas = canvasRef.current;
+    canvas.width = captureWidth;
+    canvas.height = captureHeight;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      setIsSearching(false);
+      setScanErrorCode("SCAN_FAILED");
+      return;
+    }
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.filter = "none";
+    ctx.drawImage(source, 0, 0, captureWidth, captureHeight);
+    const imageData = canvas.toDataURL("image/jpeg", 0.92);
     const base64Data = imageData.split(",")[1];
 
     try {
       triggerHaptic("scan");
       const result = await scanImage(base64Data);
+      if (!result || typeof result.name !== "string" || !result.name.trim() || !result.macros) {
+        throw new Error("SCAN_FAILED");
+      }
+      const nextCount = incrementScanCountToday();
+      setScansToday(nextCount);
       setScanResult({ ...result, imageUrl: imageData });
       stopCamera();
       setIsScanning(false);
       setIsSearching(false);
       setScanComplete(true);
       triggerHaptic("success");
-    } catch (err) {
+    } catch (err: any) {
       console.error("AI Analysis failed:", err);
-      setError("NEURAL_ANALYSIS_FAILED // SIGNAL_LOST");
+      const code = typeof err?.message === "string" && err.message.trim() ? err.message.trim() : "SCAN_FAILED";
+      setScanResult(null);
+      setScanComplete(false);
+      setError(null);
+      setScanErrorCode(code);
       triggerHaptic("error");
       setIsSearching(false);
       setIsScanning(false);
@@ -371,7 +472,7 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
   };
 
   const handleConfirmSync = () => {
-    if (!scanResult) return;
+    if (!scanComplete || !scanResult || !scanResult.name?.trim()) return;
 
     triggerHaptic("goal");
 
@@ -382,7 +483,7 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
       protein: Number(scanResult.macros?.protein || 0),
       carbs: Number(scanResult.macros?.carbs || 0),
       fats: Number(scanResult.macros?.fats || 0),
-      type: "LUNCH",
+      type: getMealTypeForDate(),
       timestamp: new Date().toISOString()
     };
 
@@ -392,16 +493,17 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
     });
 
     triggerBioSyncToast({
-      title: "SCANNER DATA SYNCED",
+      title: "Meal logged",
       message: `Logged ${mealLog.name} (${mealLog.kcal} kcal | ${mealLog.protein}g Protein)`,
       type: "scan",
       haptic: "scan",
-      details: "Updated directly from neural scanner into daily bio-ledger"
+      details: "Added from food scanner to today's log"
     });
 
     setScanComplete(false);
     setScanResult(null);
     setPendingAction(null);
+    window.dispatchEvent(new CustomEvent('meal-logged'));
     
     if (onClose) onClose();
   };
@@ -457,10 +559,10 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
           <div className="relative z-10 space-y-6">
             <div className="flex items-center justify-between px-2">
               <div>
-                <h4 className="text-slate-100 font-black text-body-md uppercase tracking-wider italic flex items-center gap-2">
-                  <Shield size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5 text-primary" /> Verification Matrix
+                <h4 className="text-slate-100 font-semibold text-[16px] not-italic flex items-center gap-2">
+                  <Shield size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5 text-primary" /> Nutrition summary
                 </h4>
-                <p className="text-label-sm text-slate-400 mt-1 ml-6 opacity-60 italic">Neural Confirmation</p>
+                <p className="text-[12px] text-slate-400 mt-1 ml-6 not-italic">Review before logging</p>
               </div>
               <VerifiedDataBadge itemName={scanResult.name} size="md" />
             </div>
@@ -674,142 +776,71 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[60] bg-black flex flex-col items-center justify-center overflow-hidden"
+            className="fixed inset-0 z-[60] bg-background/95 backdrop-blur-md flex flex-col items-center justify-center p-4 overflow-y-auto"
           >
-            <div className="relative w-full h-full flex flex-col bg-slate-950">
-              {/* Technical UI Overlay - HUD */}
-              <div className="absolute inset-0 z-20 pointer-events-none p-6">
-                <div className="h-full w-full relative border border-white/5 rounded-[40px]">
-                  {/* Top Bar Info */}
-                  <div className="absolute top-8 left-8 right-8 flex justify-between items-start">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <div className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-                        <span className="text-[10px] font-black text-white uppercase tracking-[0.3em] italic">Bio-Link Active</span>
-                      </div>
-                      <div className="text-[8px] font-bold text-slate-500 uppercase tracking-widest pl-4">Neural Recognition Protocol v2.4.0</div>
-                      {isSearching && (
-                        <div className="text-[8px] font-bold text-primary uppercase tracking-widest pl-4 animate-pulse mt-1">ENHANCING_CONTRAST // NOISE_REDUCTION_LOADED</div>
-                      )}
-                    </div>
-                    <div className="text-right space-y-1">
-                      <div className="text-[10px] font-black text-white uppercase tracking-widest italic">Signal: 100%</div>
-                      <div className="text-[8px] font-bold text-slate-500 uppercase tracking-widest">ISO 400 // f/1.8</div>
-                    </div>
-                  </div>
-
-                  {/* Corner Ornaments */}
-                  <div className="absolute top-0 left-0 w-12 h-12 border-t-2 border-l-2 border-primary/40 rounded-tl-3xl" />
-                  <div className="absolute top-0 right-0 w-12 h-12 border-t-2 border-r-2 border-primary/40 rounded-tr-3xl" />
-                  <div className="absolute bottom-0 left-0 w-12 h-12 border-b-2 border-l-2 border-primary/40 rounded-bl-3xl" />
-                  <div className="absolute bottom-0 right-0 w-12 h-12 border-b-2 border-r-2 border-primary/40 rounded-br-3xl" />
-
-                  {/* Range Finder / Grid */}
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <div className="w-[80vw] h-[80vw] max-w-sm max-h-sm border border-white/10 rounded-[60px] relative">
-                      {/* Inner Corner Brackets */}
-                      <div className="absolute top-10 left-10 w-8 h-8 border-t-2 border-l-2 border-primary rounded-tl-lg" />
-                      <div className="absolute top-10 right-10 w-8 h-8 border-t-2 border-r-2 border-primary rounded-tr-lg" />
-                      <div className="absolute bottom-10 left-10 w-8 h-8 border-b-2 border-l-2 border-primary rounded-bl-lg" />
-                      <div className="absolute bottom-10 right-10 w-8 h-8 border-b-2 border-r-2 border-primary rounded-br-lg" />
-                      
-                      {/* Scanning Animation Line */}
-                      <motion.div 
-                        animate={{ 
-                          top: ['5%', '95%', '5%'],
-                          opacity: [0.3, 0.8, 0.3]
-                        }}
-                        transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
-                        className="absolute left-[5%] right-[5%] h-px bg-white z-10"
-                      >
-                         <div className="absolute inset-0 bg-primary blur-md" />
-                         <div className="absolute inset-0 bg-primary" />
-                      </motion.div>
-
-                      {/* Technical Crosshair */}
-                      <div className="absolute inset-0 flex items-center justify-center opacity-30">
-                        <div className="w-1 h-8 bg-primary rounded-full absolute" />
-                        <div className="w-8 h-1 bg-primary rounded-full absolute" />
-                        <div className="w-20 h-20 rounded-full border border-primary/20 scale-150" />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Data Streams on side */}
-                  <div className="absolute bottom-40 left-8 space-y-4">
-                     {[1,2,3].map(i => (
-                       <div key={i} className="flex items-center gap-2">
-                         <div className="h-1 w-8 bg-slate-800 rounded-full overflow-hidden">
-                           <motion.div 
-                            animate={{ x: [-32, 32] }}
-                            transition={{ duration: 2, repeat: Infinity, delay: i * 0.3 }}
-                            className="w-8 h-full bg-primary/40"
-                           />
-                         </div>
-                         <div className="text-[6px] font-black text-slate-600 uppercase tracking-wide">IDX_S_{i*102}</div>
-                       </div>
-                     ))}
-                  </div>
-                </div>
+            <div className="w-full max-w-md flex flex-col items-center space-y-4 my-auto">
+              <div className="text-center space-y-1">
+                <h3 className="text-base font-bold text-white">Point camera at your food</h3>
+                <p className="text-xs text-slate-400">
+                  {isSearching ? "Analyzing meal..." : "Align food within the viewfinder"}
+                </p>
               </div>
 
-              <video 
-                ref={videoRef} 
-                autoPlay 
-                playsInline 
-                className={cn(
-                  "w-full h-full object-cover transition-transform duration-700",
-                  showFlash ? "scale-[1.02]" : "scale-100"
-                )}
-              />
-              
-              {/* Shutter Flash */}
-              <AnimatePresence>
-                {showFlash && (
-                  <motion.div 
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="absolute inset-0 bg-white z-[100]"
-                  />
-                )}
-              </AnimatePresence>
+              {/* Framed Viewfinder */}
+              <div className="relative w-[min(88vw,420px)] aspect-[3/4] rounded-[24px] overflow-hidden bg-slate-950 border border-white/10 shadow-2xl">
+                {/* 4 emerald corner brackets */}
+                <div className="absolute top-4 left-4 w-6 h-6 border-t-2 border-l-2 border-[#10B981] rounded-tl-md z-20 pointer-events-none" />
+                <div className="absolute top-4 right-4 w-6 h-6 border-t-2 border-r-2 border-[#10B981] rounded-tr-md z-20 pointer-events-none" />
+                <div className="absolute bottom-4 left-4 w-6 h-6 border-b-2 border-l-2 border-[#10B981] rounded-bl-md z-20 pointer-events-none" />
+                <div className="absolute bottom-4 right-4 w-6 h-6 border-b-2 border-r-2 border-[#10B981] rounded-br-md z-20 pointer-events-none" />
 
-              <div className="absolute bottom-12 left-0 right-0 z-30 flex flex-col items-center gap-8">
-                <div className="bg-black/60 backdrop-blur-xl px-10 py-4 rounded-[40px] border border-white/10 shadow-[0_32px_64px_rgba(0,0,0,0.5)]">
-                   <p className="text-[10px] font-black text-primary uppercase tracking-[0.6em] italic animate-pulse">
-                     {isSearching ? "Neural Analysis // Preprocessing Active" : "Bio-Sensor Active // Position Fuel"}
-                   </p>
-                </div>
+                <video 
+                  ref={videoRef} 
+                  autoPlay 
+                  playsInline 
+                  className="w-full h-full object-cover"
+                />
+
+                {/* Shutter Flash */}
+                <AnimatePresence>
+                  {showFlash && (
+                    <motion.div 
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      className="absolute inset-0 bg-white z-[100]"
+                    />
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* Action Buttons Below Viewfinder */}
+              <div className="flex items-center justify-center gap-6 pt-2">
+                <button 
+                  onClick={cancelScan}
+                  className="w-12 h-12 rounded-2xl bg-surface-high border border-white/10 flex items-center justify-center text-white hover:bg-surface-highest transition-all shadow-md"
+                  title="Close"
+                >
+                  <X className="w-5 h-5" />
+                </button>
                 
-                <div className="flex items-center gap-6 md:gap-12">
-                  <button 
-                    onClick={cancelScan}
-                    className="w-12 h-12 md:w-16 md:h-16 rounded-[20px] md:rounded-[24px] bg-white/5 backdrop-blur-xl border border-white/10 flex items-center justify-center text-white hover:bg-white/10 transition-all group"
-                  >
-                    <X className="w-6 h-6 md:w-8 md:h-8 group-hover:rotate-90 transition-transform duration-500" />
-                  </button>
-                  
-                  <button 
-                    onClick={takeSnapshot}
-                    className="w-24 h-24 md:w-32 md:h-32 rounded-full bg-slate-900 border-[6px] md:border-[8px] border-white/10 flex items-center justify-center shadow-[0_0_80px_rgba(0,0,0,0.8)] active:scale-90 transition-all p-1.5 md:p-2 group"
-                  >
-                    <div className="w-full h-full rounded-full bg-white flex items-center justify-center group-hover:scale-95 transition-all relative overflow-hidden">
-                       <div className="absolute inset-0 bg-primary/10 opacity-0 group-hover:opacity-100 transition-opacity" />
-                       <Zap className="w-8 h-8 md:w-10 md:h-10 text-black fill-black relative z-10" />
-                       
-                       {/* Animated shutter blades mockup */}
-                       <div className="absolute inset-0 border-[18px] md:border-[24px] border-transparent transition-all duration-300 group-hover:border-black/5" />
-                    </div>
-                  </button>
- 
-                  <button 
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-12 h-12 md:w-16 md:h-16 rounded-[20px] md:rounded-[24px] bg-white/5 backdrop-blur-xl border border-white/10 flex items-center justify-center text-white hover:bg-white/10 transition-all group"
-                  >
-                    <Upload className="w-5 h-5 md:w-7 md:h-7 group-hover:-translate-y-1 transition-transform" />
-                  </button>
-                </div>
+                <button 
+                  onClick={takeSnapshot}
+                  className="w-20 h-20 rounded-full bg-slate-900 border-4 border-white/20 flex items-center justify-center shadow-xl active:scale-95 transition-all p-1 group"
+                  title="Capture"
+                >
+                  <div className="w-full h-full rounded-full bg-white flex items-center justify-center group-hover:scale-95 transition-all">
+                    <Zap className="w-7 h-7 text-black fill-black" />
+                  </div>
+                </button>
+
+                <button 
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-12 h-12 rounded-2xl bg-surface-high border border-white/10 flex items-center justify-center text-white hover:bg-surface-highest transition-all shadow-md"
+                  title="Upload from Gallery"
+                >
+                  <Upload className="w-5 h-5" />
+                </button>
               </div>
             </div>
           </motion.div>
@@ -824,10 +855,11 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
         className="mb-10 text-left border-l-[8px] border-primary pl-6 py-2 flex justify-between items-start"
       >
         <div className="min-w-0">
-          <h1 className="text-display-lg font-black text-secondary lowercase tracking-tighter leading-none mb-3 italic">
-            meal <span className="text-primary text-glow-primary">analysis</span>
+          <h1 className="text-[20px] font-semibold text-secondary not-italic leading-tight">
+            Scan food
           </h1>
-          <p className="text-body-md text-slate-300 font-bold lowercase tracking-tight opacity-80">neural recognition <span className="text-slate-700 px-1">//</span> precision metrics.</p>
+          <p className="text-[12px] text-slate-400 not-italic mb-1">Bio-Scan</p>
+          <p className="text-[15px] text-slate-300 font-normal not-italic">Take a photo or search any meal.</p>
         </div>
         
         {isModal && (
@@ -839,6 +871,129 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
           </button>
         )}
       </motion.header>
+
+      {/* Daily AI Photo Scan Counter & Limit Prompt */}
+      <div className="mb-6 space-y-4">
+        <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-surface border border-white/10 shadow-md">
+          <Camera className="w-4 h-4 text-primary" />
+          <span className="text-xs font-bold text-slate-200">
+            {maxScans === Infinity
+              ? `AI scans today: ${scansToday} (Unlimited)`
+              : `AI scans today: ${scansToday}/${maxScans}`}
+          </span>
+        </div>
+
+        {(scanLimitReached || (maxScans !== Infinity && scansToday >= maxScans)) && (
+          <Card className="p-6 bg-surface-high border border-amber-500/30 rounded-3xl space-y-4 shadow-xl">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="text-sm font-black text-white">
+                  Aaj ke free scans poore. Core mein 10 roz.
+                </p>
+                <p className="text-xs font-medium text-slate-300">
+                  Text food search is always unlimited.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Button
+                onClick={() => {
+                  if (onClose) onClose();
+                  window.dispatchEvent(new CustomEvent('change-view', { detail: 'subscription' }));
+                }}
+                className="px-5 py-2.5 rounded-2xl bg-primary text-black font-black text-xs"
+              >
+                See plans
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setScanLimitReached(false);
+                  setShowSearch(true);
+                }}
+                className="px-5 py-2.5 rounded-2xl border-white/15 text-slate-200 hover:text-white font-bold text-xs"
+              >
+                Search instead
+              </Button>
+            </div>
+          </Card>
+        )}
+        {scanErrorCode && (() => {
+          const copy =
+            scanErrorCode === "KEY_INVALID"
+              ? {
+                  title: "Food scan is offline",
+                  text: "We couldn't reach the food AI right now. Your photo was not scanned. Search the food by name instead.",
+                }
+              : scanErrorCode === "BUSY"
+              ? {
+                  title: "Scanner is busy",
+                  text: "Too many scans right now. Please try again in a minute.",
+                }
+              : scanErrorCode === "NOT_FOOD"
+              ? {
+                  title: "No food found",
+                  text: "We couldn't see any food in this photo. Try a clear photo of your plate.",
+                }
+              : {
+                  title: "Couldn't scan this photo",
+                  text: "Please try again with a clear, well-lit photo, or search the food by name.",
+                };
+          return (
+            <Card
+              role="alert"
+              className="w-full p-4 sm:p-5 bg-surface-high border border-red-500/30 rounded-3xl space-y-4 shadow-xl"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-red-500/10 border border-red-500/25 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5 text-red-400" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <h3 className="text-base font-bold text-white leading-snug break-words">
+                    {copy.title}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed break-words">
+                    {copy.text}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setScanErrorCode(null)}
+                  aria-label="Dismiss"
+                  className="p-1.5 text-slate-400 hover:text-white shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setScanErrorCode(null);
+                    startCamera();
+                  }}
+                  className="w-full px-3 py-2.5 rounded-2xl bg-primary text-black font-bold text-xs sm:text-sm"
+                >
+                  Try again
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setScanErrorCode(null);
+                    if (onClose) onClose();
+                    window.dispatchEvent(new CustomEvent("change-view", { detail: "nutrition" }));
+                  }}
+                  className="w-full px-3 py-2.5 rounded-2xl border-white/15 text-slate-100 hover:text-white font-bold text-xs sm:text-sm"
+                >
+                  Search by name
+                </Button>
+              </div>
+            </Card>
+          );
+        })()}
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
         {/* Photo Selection Option */}
@@ -871,15 +1026,15 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
                 <Camera size={ICONS.hero} className="w-7 h-7 md:w-10 md:h-10 relative z-10" />
                 <div className="absolute inset-0 bg-primary/20 blur-2xl opacity-0 group-hover:opacity-100 transition-opacity" />
               </div>
-              <div className="mt-8 text-center pt-2">
-                <h3 className="text-display-lg font-black text-secondary lowercase tracking-tighter italic leading-none group-hover:text-primary transition-colors">Start Scan</h3>
-                <p className="text-label-sm font-black text-slate-400 uppercase tracking-[0.3em] mt-3 italic opacity-60">Neural Engine Protocol</p>
+              <div className="mt-6 text-center pt-2">
+                <h3 className="text-[20px] font-semibold text-secondary not-italic group-hover:text-primary transition-colors">Start scan</h3>
+                <p className="text-[12px] text-slate-400 mt-1 not-italic">Bio-Scan</p>
               </div>
             </div>
             
             {/* Action Hint */}
             <div className="absolute bottom-8 left-0 right-0 flex justify-center opacity-0 group-hover:opacity-100 translate-y-4 group-hover:translate-y-0 transition-all duration-500">
-               <span className="text-label-sm font-black text-primary uppercase tracking-widest italic animate-bounce">Click to Initialize Sensor</span>
+               <span className="text-[13px] font-medium text-primary not-italic">Tap to open camera</span>
             </div>
           </Card>
         </motion.div>
@@ -892,7 +1047,14 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
           transition={{ duration: 0.6, delay: 0.15 }}
         >
           <Card 
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => {
+              if (!canRunPhotoScan(plan)) {
+                setScansToday(getScanCountToday());
+                setScanLimitReached(true);
+                return;
+              }
+              fileInputRef.current?.click();
+            }}
             className="wellness-card group flex flex-col items-center justify-center gap-6 min-h-[220px] cursor-pointer hover:bg-surface-high transition-all duration-500 border border-white/5 bg-surface relative overflow-hidden rounded-3xl"
           >
             <div className="relative z-10 flex flex-col items-center">
@@ -900,8 +1062,8 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
                 <Upload size={ICONS.standard} className="w-5 h-5 md:w-6 md:h-6" />
               </div>
               <div className="mt-6 text-center">
-                <h3 className="text-headline-md font-black text-secondary lowercase tracking-tighter italic leading-none">Choose File</h3>
-                <p className="text-label-sm font-black text-slate-300 uppercase tracking-widest mt-2">Existing Log</p>
+                <h3 className="text-[20px] font-semibold text-secondary not-italic">Choose photo</h3>
+                <p className="text-[13px] font-medium text-slate-300 mt-1">From your gallery</p>
               </div>
             </div>
           </Card>
@@ -923,8 +1085,8 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
               <Search size={ICONS.small} className="w-4 h-4 md:w-5 md:h-5" />
             </div>
             <div className="flex-1 text-left min-w-0">
-              <h3 className="text-headline-md font-black text-secondary lowercase tracking-tighter italic truncate">Manual Ingestion</h3>
-              <p className="text-label-sm font-black text-slate-400 uppercase tracking-widest mt-1">Bio-Query Codex</p>
+              <h3 className="text-[20px] font-semibold text-secondary not-italic truncate">Search food</h3>
+              <p className="text-[13px] font-medium text-slate-400 mt-1">Type a meal or ingredient</p>
             </div>
             <div className="w-8 h-8 md:w-10 md:h-10 rounded-full flex items-center justify-center bg-background border border-white/5 transition-all shadow-xl group-hover:bg-primary group-hover:text-black shrink-0">
               <ArrowRight size={ICONS.small} className="w-3.5 h-3.5 md:w-5 md:h-5" />
@@ -949,7 +1111,7 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
               className="w-full max-w-xl wellness-card p-6 md:p-12 shadow-[0_64px_128px_-12px_rgba(0,0,0,0.8)] border border-white/5 bg-surface rounded-[40px] md:rounded-[64px] relative"
             >
               <div className="flex justify-between items-center mb-6 md:mb-10 min-w-0">
-                <h3 className="text-display-lg font-extrabold text-secondary lowercase tracking-tighter leading-none italic pr-4 truncate">Bio-Ingestion Search</h3>
+                <h3 className="text-[20px] font-semibold text-secondary not-italic pr-4 truncate">Search food</h3>
                 <button 
                   onClick={() => setShowSearch(false)} 
                   className="p-2 md:p-4 text-slate-400 hover:text-secondary hover:bg-surface-high rounded-xl transition-all shrink-0 active:scale-90"
@@ -964,8 +1126,8 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
                 <div className="flex-1 min-w-0 relative">
                   <input 
                     autoFocus
-                    className="w-full bg-surface-high rounded-3xl md:rounded-[40px] border border-white/5 p-4 md:p-8 pl-6 md:pl-10 pr-6 text-body-lg text-secondary font-extrabold placeholder:text-slate-500 outline-none focus:bg-surface-highest focus:ring-2 focus:ring-primary/20 transition-all shadow-inner"
-                    placeholder="name your fuel module..."
+                    className="w-full bg-surface-high rounded-3xl md:rounded-[40px] border border-white/5 p-4 md:p-8 pl-6 md:pl-10 pr-6 text-[15px] text-secondary font-semibold placeholder:text-slate-500 outline-none focus:bg-surface-highest focus:ring-2 focus:ring-primary/20 transition-all shadow-inner"
+                    placeholder="e.g. 2 roti + daal..."
                     value={searchQuery}
                     autoComplete="off"
                     spellCheck="false"
@@ -982,7 +1144,7 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
 
               {!isSearching && searchQuery === "" && (
                 <div className="mt-8 md:mt-12 space-y-3 md:space-y-4">
-                  <p className="text-[8px] md:text-[10px] font-black text-slate-500 uppercase tracking-[0.4em] italic px-2 md:px-4">Hyper-Quick Protocols</p>
+                  <p className="text-[13px] font-medium text-slate-400 not-italic px-2 md:px-4">Quick picks</p>
                   <div className="flex flex-wrap gap-1.5 md:gap-2">
                     {["chicken breast", "egg", "banana", "oats", "apple", "roti"].map(food => (
                       <button 
@@ -991,7 +1153,7 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
                           setSearchQuery(food);
                           handleSearch(food);
                         }}
-                        className="px-4 py-2 md:px-6 md:py-3 bg-white/5 border border-white/5 rounded-full text-[10px] md:text-xs font-black text-secondary hover:bg-primary hover:text-black transition-all lowercase italic"
+                        className="px-4 py-2 md:px-6 md:py-3 bg-white/5 border border-white/5 rounded-full text-[13px] font-semibold text-secondary hover:bg-primary hover:text-black transition-all not-italic"
                       >
                         {food}
                       </button>
@@ -1052,8 +1214,8 @@ export const Scanner = ({ profile, onUpdateProfile, onClose, isModal }: ScannerP
         className="pt-16 pb-20"
       >
         <div className="flex items-center justify-between mb-10 px-4">
-          <h2 className="text-2xl font-extrabold text-secondary lowercase tracking-tighter italic">recent bio-logs</h2>
-          <button className="text-primary text-[11px] font-extrabold uppercase tracking-[0.4em] italic hover:tracking-[0.6em] transition-all text-glow-primary">View Codex</button>
+          <h2 className="text-[20px] font-semibold text-secondary not-italic">Recent meals</h2>
+          <button className="text-primary text-[13px] font-semibold not-italic">Quick picks</button>
         </div>
         <div className="grid gap-6">
           {[

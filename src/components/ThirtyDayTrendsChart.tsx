@@ -9,42 +9,98 @@ import { UserProfile } from '@/src/types';
 
 interface ThirtyDayTrendsChartProps {
   profile: UserProfile;
+  demoMode?: boolean;
 }
 
 type TrendMode = 'weight' | 'calories' | 'micros';
 type Timeframe = '30d' | '14d' | '7d';
 
-export const ThirtyDayTrendsChart: React.FC<ThirtyDayTrendsChartProps> = ({ profile }) => {
+export const ThirtyDayTrendsChart: React.FC<ThirtyDayTrendsChartProps> = ({ profile, demoMode = false }) => {
   const [mode, setMode] = useState<TrendMode>('weight');
   const [timeframe, setTimeframe] = useState<Timeframe>('30d');
 
-  const targetKcal = profile.dailyGoals?.kcal || 2140;
-  const targetWeight = profile.weight ? profile.weight - 2.5 : 78.0;
-  const currentWeightVal = profile.weight || 80.5;
+  const isDemoActive = Boolean(demoMode || profile.isDemo);
+  const targetKcal = profile.dailyGoals.kcal;
+  const currentWeightVal = profile.weight || 70;
+  const targetWeight = profile.goal === 'fat-loss'
+    ? Number((currentWeightVal - 2.5).toFixed(1))
+    : profile.goal === 'muscle-gain'
+    ? Number((currentWeightVal + 2.5).toFixed(1))
+    : currentWeightVal;
+  const userWeightLogs = profile.weightLogs || [];
+  const userMealLogs = profile.mealLogs || [];
 
-  // Generate 30 days of realistic history leading up to today
+  // Generate 30 days: synthetic for Demo mode, strictly real logged entries otherwise
   const rawData = useMemo(() => {
     const data = [];
     const today = new Date();
-    
-    // Seeded pseudo-deterministic fluctuation relative to base
-    let baseWeight = currentWeightVal + 2.2; // started slightly higher 30 days ago
-    
+
+    if (!isDemoActive) {
+      const mealsByDate: Record<string, number> = {};
+      userMealLogs.forEach((m) => {
+        if (!m.timestamp) return;
+        const d = new Date(m.timestamp);
+        if (isNaN(d.getTime())) return;
+        const key = `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+        mealsByDate[key] = (mealsByDate[key] || 0) + (Number(m.kcal) || 0);
+      });
+
+      const weightsByDate: Record<string, number> = {};
+      userWeightLogs.forEach((w) => {
+        weightsByDate[w.date] = w.weight;
+      });
+
+      let lastKnownWeight = userWeightLogs[0]?.weight ?? currentWeightVal;
+
+      for (let i = 29; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(today.getDate() - i);
+        const dateStr = `${(d.getMonth() + 1).toString().padStart(2, '0')}/${d.getDate().toString().padStart(2, '0')}`;
+        const fullDateStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+        if (weightsByDate[dateStr] !== undefined) {
+          lastKnownWeight = weightsByDate[dateStr];
+        }
+        const calories = mealsByDate[dateStr] || 0;
+
+        data.push({
+          dayIndex: 30 - i,
+          date: dateStr,
+          fullDate: fullDateStr,
+          weight: userWeightLogs.length > 0 ? lastKnownWeight : currentWeightVal,
+          weightGoal: targetWeight,
+          calories,
+          calorieGoal: targetKcal,
+          calDeficit: targetKcal - calories,
+          fiber: 0,
+          fiberGoal: 30,
+          iron: 0,
+          ironGoal: 18,
+          vitaminC: 0,
+          vitaminCGoal: 90,
+          microDensityScore: calories > 0 ? 75 : 0,
+        });
+      }
+
+      return data.map((item, idx, arr) => {
+        const start7 = Math.max(0, idx - 6);
+        const slice7 = arr.slice(start7, idx + 1);
+        const avgCal7 = Math.round(slice7.reduce((acc, curr) => acc + curr.calories, 0) / slice7.length);
+        const avgWeight7 = Number((slice7.reduce((acc, curr) => acc + curr.weight, 0) / slice7.length).toFixed(1));
+        return { ...item, avgCal7, avgWeight7 };
+      });
+    }
+
+    let baseWeight = currentWeightVal + 2.2;
     for (let i = 29; i >= 0; i--) {
       const d = new Date();
       d.setDate(today.getDate() - i);
       const dateStr = `${(d.getMonth() + 1).toString().padStart(2, '0')}/${d.getDate().toString().padStart(2, '0')}`;
       const fullDateStr = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-
-      // Weight trends down with slight noise
       const weightNoise = (Math.sin(i * 0.7) * 0.2) + ((29 - i) * -0.075);
       const weight = Number((baseWeight + weightNoise).toFixed(1));
-
-      // Calorie fluctuation around targetKcal
       const calNoise = Math.floor(Math.sin(i * 1.3) * 220) + (i % 3 === 0 ? -150 : 80);
-      const calories = Math.max(1650, targetKcal + calNoise);
-
-      // Micronutrient tracking metrics
+      const calories = Math.max(1200, targetKcal + calNoise);
       const fiber = Math.round(24 + Math.sin(i * 0.9) * 8 + (i % 2 === 0 ? 4 : 0));
       const iron = Number((14 + Math.cos(i * 0.8) * 4).toFixed(1));
       const vitaminC = Math.round(85 + Math.sin(i * 1.1) * 30);
@@ -69,20 +125,14 @@ export const ThirtyDayTrendsChart: React.FC<ThirtyDayTrendsChartProps> = ({ prof
       });
     }
 
-    // Add moving averages
     return data.map((item, idx, arr) => {
       const start7 = Math.max(0, idx - 6);
       const slice7 = arr.slice(start7, idx + 1);
       const avgCal7 = Math.round(slice7.reduce((acc, curr) => acc + curr.calories, 0) / slice7.length);
       const avgWeight7 = Number((slice7.reduce((acc, curr) => acc + curr.weight, 0) / slice7.length).toFixed(1));
-
-      return {
-        ...item,
-        avgCal7,
-        avgWeight7,
-      };
+      return { ...item, avgCal7, avgWeight7 };
     });
-  }, [targetKcal, currentWeightVal, targetWeight]);
+  }, [isDemoActive, targetKcal, currentWeightVal, targetWeight, userMealLogs, userWeightLogs]);
 
   // Filter based on selected timeframe
   const filteredData = useMemo(() => {
@@ -255,6 +305,17 @@ export const ThirtyDayTrendsChart: React.FC<ThirtyDayTrendsChartProps> = ({ prof
 
       {/* Main Interactive Recharts Graph */}
       <div className="h-[320px] w-full mt-4 relative">
+        {!isDemoActive && mode === 'weight' && userWeightLogs.length === 0 ? (
+          <div className="h-full w-full flex flex-col items-center justify-center rounded-2xl bg-white/5 border border-dashed border-white/15 text-center p-6 space-y-2">
+            <Scale size={28} className="text-emerald-400" />
+            <p className="text-sm font-bold text-slate-200">Log your weight to see your graph.</p>
+          </div>
+        ) : !isDemoActive && mode !== 'weight' && userMealLogs.length === 0 ? (
+          <div className="h-full w-full flex flex-col items-center justify-center rounded-2xl bg-white/5 border border-dashed border-white/15 text-center p-6 space-y-2">
+            <Flame size={28} className="text-amber-400" />
+            <p className="text-sm font-bold text-slate-200">Log your meals to see your nutrition trend.</p>
+          </div>
+        ) : (
         <ResponsiveContainer width="100%" height="100%">
           {mode === 'weight' ? (
             <ComposedChart data={filteredData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
@@ -331,6 +392,7 @@ export const ThirtyDayTrendsChart: React.FC<ThirtyDayTrendsChartProps> = ({ prof
             </ComposedChart>
           )}
         </ResponsiveContainer>
+        )}
       </div>
 
       {/* Insight Banner Footer */}
